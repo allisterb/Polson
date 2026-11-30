@@ -282,6 +282,46 @@ public class VerifyTests : TestsRuntime, IDisposable
         Assert.Single(mixed.Strays);
     }
 
+    /// <summary>
+    /// polsonpromo5: the watcher read on time to 56.5 s, then dated every line from the 65 s scene exactly 40 s late, and
+    /// read nothing after 136 s. The late run is moved back and seen; the unread tail stays missed, not stray.
+    /// </summary>
+    [Fact]
+    public void TestAJumpInTheWatchersTimesIsMovedBack()
+    {
+        var shown = new[] { Shown("01 // THE HOOK", 0, 8.4), Shown("One-way prompting breaks precision", 0.1, 8.4),
+            Shown("02 // WORKFLOW", 65, 75.4), Shown("Seven declared stages with an Audit Gate", 65.2, 75.4), Shown("07\nAudit Gate", 65.4, 75.4),
+            Shown("02 // MARKET POSITION", 75.5, 87.4), Shown("Polson captures the gap between CaaS and AI", 75.7, 87.4),
+            Shown("03 // DATA PIPELINE", 145.5, 156.9), Shown("Independent AI readers verify every number", 145.6, 156.9) };
+        var read = new[] { Read("01 // THE HOOK", 0), Read("One-way prompting breaks precision", 0.5),
+            Read("02 // WORKFLOW", 105), Read("Seven declared stages with an Audit Gate", 105.2), Read("07\nAudit Gate", 105.5),
+            Read("02 // MARKET POSITION", 115.5), Read("Polson captures the gap between CaaS and AI", 115.7) };
+        Assert.Equal(5, FilmReadBack.Match(shown, read).Strays.Length);
+
+        var (moved, shifts) = FilmReadBack.Realign(shown, read, 180);
+        var outcome = FilmReadBack.Match(shown, moved);
+
+        var shift = Assert.Single(shifts);
+        Assert.Equal(40, shift.By, 0);
+        Assert.Equal((105d, 115.7), (shift.From, shift.To));
+        Assert.Empty(outcome.Strays);
+        Assert.Equal(7, outcome.Seen.Count(s => s is not null));
+        Assert.Null(outcome.Seen[7]);                                    // the tail was never read: missed, honestly
+    }
+
+    /// <summary>A real stray, or two lines read late by chance, is not a jump: nothing moves.</summary>
+    [Fact]
+    public void TestTooFewLateReadingsAreNotAJump()
+    {
+        var shown = new[] { Shown("TITLE", 0, 5), Shown("A LINE", 10, 15), Shown("ANOTHER LINE", 20, 25), Shown("END", 30, 35) };
+        var read = new[] { Read("TITLE", 0.5), Read("A LINE", 30.5), Read("ANOTHER LINE", 40.5), Read("SOMETHING NEVER SET", 31) };
+
+        var (moved, shifts) = FilmReadBack.Realign(shown, read, 40);
+
+        Assert.Empty(shifts);
+        Assert.Equal(read, moved);
+    }
+
     [Fact]
     public void TestAReadingInSecondsIsNotStretchedToFitEvenWithAMiss()
     {

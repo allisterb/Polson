@@ -126,6 +126,8 @@ public sealed partial class VerifyToolkit
         var timeScale = FilmReadBack.TimeScale(expected, read, comp.Duration);
         if (timeScale != 1)
             read = [.. read.Select(r => r with { From = r.From * timeScale, To = r.To * timeScale })];
+        // And moved back where its times jump partway through (see Realign).
+        (read, var shifts) = FilmReadBack.Realign(expected, read, comp.Duration);
         var match = FilmReadBack.Match(expected, read);
         // A counting number caught mid-count is on the film, though not a claim. The watcher samples frames of its own, so it
         // reads values no frame of ours drew exactly ($380M and $924M on a count to $974M, 2026-10-23): a reading counts as
@@ -179,7 +181,8 @@ public sealed partial class VerifyToolkit
 
         await Attest(items, stated, t => sources.Wholly(t, computed, scale));
         var check = Hold(new FilmCheck(videoPath, comp.Duration, items, strays, answer.Provenance?.Model, answer.Provenance?.Endpoint)
-            { Hash = Hash(full), Ignored = ignored, UnreadableScripts = Scripts, TimeScale = timeScale, Watched = over is null ? null : watched, FilmBytes = over, Limit = limit, Size = frameSize });
+            { Hash = Hash(full), Ignored = ignored, UnreadableScripts = Scripts, TimeScale = timeScale, Shifts = shifts,
+              ReadTo = read.Select(r => r.To ?? r.From).Max(), Watched = over is null ? null : watched, FilmBytes = over, Limit = limit, Size = frameSize });
         // Measured, so recorded as its own check: the read-back's verdict is about the film's text.
         if (frameSize is { Width: > 0 } s)
             record?.Invoke("check", new Dictionary<string, object?>
@@ -1047,6 +1050,12 @@ public sealed class FilmCheck(string video, double duration, Dictionary<string, 
     /// <summary>What the watcher's times were multiplied by to be seconds: 1 unless it answered in another unit.</summary>
     public double TimeScale { get; init; } = 1;
 
+    /// <summary>Where the watcher's times jumped and were moved back to the film's; empty when they ran true.</summary>
+    internal FilmReadBack.Shift[] Shifts { get; init; } = [];
+
+    /// <summary>The latest second the watcher read anything at, in the film's time; null when it read nothing dated.</summary>
+    public double? ReadTo { get; init; }
+
     /// <summary>The smaller copy the watcher read, when the film was over its limit; null when it read the film.</summary>
     public string? Watched { get; init; }
 
@@ -1061,6 +1070,9 @@ public sealed class FilmCheck(string video, double duration, Dictionary<string, 
 
     internal override string Note => SizeNote + (TimeScale == 1 ? ""
         : $" The watcher's times came back in the wrong unit and were read ×{TimeScale:0.##} to match the film; its seconds are approximate.")
+        + string.Concat(Shifts.Select(s => $" The watcher's times jumped: what it dated {s.From:0.#}–{s.To:0.#} s was {Math.Abs(s.By):0.#} s "
+            + $"{(s.By > 0 ? "late" : "early")} and was moved back to the film's time; its seconds there are approximate."))
+        + UnreadNote
         + (Watched is null ? ""
         : $" Read from {Watched}, a copy at most {VerifyToolkit.WatchHeight} px tall: {Video} is {VerifyToolkit.Megabytes(FilmBytes ?? 0)} MB, "
             + $"over the watcher's {VerifyToolkit.Megabytes(Limit)} MB. "
@@ -1071,9 +1083,26 @@ public sealed class FilmCheck(string video, double duration, Dictionary<string, 
         var e = base.Event();
         e["duration"] = duration;
         if (TimeScale != 1) e["timeScale"] = TimeScale;
+        if (Shifts.Length > 0) e["shifts"] = Shifts.Select(s => (object?)new Dictionary<string, object?> { ["from"] = s.From, ["to"] = s.To, ["by"] = s.By }).ToArray();
+        if (ReadTo is { } readTo) e["readTo"] = readTo;
         if (Watched is not null) (e["watched"], e["filmBytes"]) = (Watched, FilmBytes);
         if (Size is { Error: null } s) (e["size"], e["asked"]) = ($"{s.Width} × {s.Height}", s.Asked);
         return e;
+    }
+
+    /// <summary>
+    /// Texts missed only because the watcher stopped reading before they came: polsonpromo5's watcher read nothing past
+    /// 136 s of 180, so the last four scenes were missed for want of being watched, not for being unreadable.
+    /// </summary>
+    private string UnreadNote
+    {
+        get
+        {
+            if (ReadTo is not { } last) return "";
+            var after = Items.Count(i => i["status"] as string == "missed" && i["from"] is double from && from > last + FilmReadBack.Slack);
+            return after < 3 ? "" : $" The watcher read nothing after {last:0.#} s, and {after} missed texts are set after that: "
+                + "the watcher stopped short of them, so their misses say nothing about whether they read. Look at the film there before calling one a fault.";
+        }
     }
 
     private string SizeNote => Size switch
@@ -1124,6 +1153,9 @@ internal static class FilmReadBack
     internal sealed record Unmatched(Reading Reading, string? Near, string Kind);
 
     internal sealed record Outcome(Reading?[] Seen, Unmatched[] Strays);
+
+    /// <summary>Readings the watcher dated <c>From</c>–<c>To</c> s, moved back <c>By</c> seconds to the film's time.</summary>
+    internal sealed record Shift(double From, double To, double By);
     #endregion
 
     #region Methods
@@ -1299,6 +1331,55 @@ internal static class FilmReadBack
         return best.Scale > 0 && best.Score.Seen > asRead.Seen + margin ? best.Scale : 1;
     }
 
+    /// <summary>
+    /// The watcher's times where they jump: a run of readings off time, at least <see cref="MinShiftRun"/> of which read a
+    /// set text word for word and figures and all, every one late (or early) by the same seconds, is moved back by them.
+    /// A shift is kept only when it sees more; up to <see cref="MaxShifts"/> of them, for a watcher that jumps twice.
+    /// </summary>
+    /// <remarks>
+    /// polsonpromo5 (2026-11-29, a 180 s film read from its 720p copy) was read on time to 56.5 s, then every reading from
+    /// 105 s was exactly 40 s late ("02 // WORKFLOW", set at 65 s, read at 105 s), and nothing set after 136 s was read at
+    /// all: 125 missed and 80 strays for lines read word for word, each stray settled by eye. A multiple
+    /// (<see cref="TimeScale"/>) cannot fit a jump, and a slack wide enough to reach it would pair any repeated line.
+    /// </remarks>
+    internal static (Reading[] Read, Shift[] Shifts) Realign(IReadOnlyList<Shown> shown, IReadOnlyList<Reading> read, double duration)
+    {
+        var current = read.ToArray();
+        var shifts = new List<Shift>();
+        var seen = Match(shown, current).Seen.Count(s => s is not null);
+        for (var pass = 0; pass < MaxShifts; pass++)
+        {
+            var late = current.Where(r => r.From is not null && !OnTime(shown, r)).ToArray();
+            // Every offset that would put an off-time reading at the start of an interval of a text it reads exactly.
+            var offsets = late.SelectMany(r => shown
+                    .Where(s => s.From is not null && Similarity(s.Text, r.Text) >= 0.95 && MatchFigures(s.Text).SequenceEqual(MatchFigures(r.Text)))
+                    .SelectMany(s => s.Intervals).Select(iv => (Reading: r, By: r.From!.Value - iv[0])))
+                .Where(o => Math.Abs(o.By) > DriftSlack).ToArray();
+            // The offset the most readings agree on, within the watcher's sampling.
+            var best = offsets.Select(o => o.By).Distinct()
+                .Select(by => (By: by, Run: offsets.Where(o => Math.Abs(o.By - by) <= Slack).Select(o => o.Reading).Distinct(ReferenceEqualityComparer.Instance).Count()))
+                .OrderByDescending(c => c.Run).FirstOrDefault();
+            if (best.Run < MinShiftRun) break;
+            var agreeing = offsets.Where(o => Math.Abs(o.By - best.By) <= Slack).ToArray();
+            var by = Median([.. agreeing.Select(o => o.By)]);
+            var (from, to) = (agreeing.Min(o => o.Reading.From!.Value), agreeing.Max(o => o.Reading.From!.Value));
+            // Every off-time reading in the run moves, matched to a text or not: its time is the watcher's error either way.
+            var moved = current.Select(r => r.From is { } at && at >= from && at <= to && !OnTime(shown, r)
+                && at - by >= -Slack && at - by <= duration + Slack ? r with { From = at - by, To = r.To - by } : r).ToArray();
+            var now = Match(shown, moved).Seen.Count(s => s is not null);
+            if (now <= seen) break;
+            (current, seen) = (moved, now);
+            shifts.Add(new Shift(from, to, Math.Round(by, 2)));
+        }
+        return (current, [.. shifts]);
+
+        static double Median(double[] xs) => xs.Order().ElementAt(xs.Length / 2);
+    }
+
+    /// <summary>Whether a reading is on screen with a set text it resembles, or with one line of it.</summary>
+    private static bool OnTime(IReadOnlyList<Shown> shown, Reading r) => shown.Any(s => s.From is not null && InTime(s, r)
+        && s.Text.Split('\n').Prepend(s.Text).Any(l => Normal(l).Length > 0 && Similarity(l, r.Text) >= 0.6));
+
     /// <summary>The best unused reading of <paramref name="text"/> on screen with <paramref name="shown"/>, or -1.</summary>
     private static int Best(Shown shown, string text, IReadOnlyList<Reading> read, bool[] used)
     {
@@ -1431,6 +1512,12 @@ internal static class FilmReadBack
 
     /// <summary>How far an exact reading may sit outside its text's interval and still be that text (<see cref="Match"/>).</summary>
     internal const double DriftSlack = 4;
+
+    /// <summary>How many exact readings must agree on a jump in the watcher's times before it is moved (<see cref="Realign"/>).</summary>
+    internal const int MinShiftRun = 3;
+
+    /// <summary>How many jumps one reading may be realigned at (<see cref="Realign"/>).</summary>
+    internal const int MaxShifts = 3;
 
     private static readonly Dictionary<char, char> Superscript = new()
     {
