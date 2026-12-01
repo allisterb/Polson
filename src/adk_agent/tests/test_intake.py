@@ -406,6 +406,16 @@ class WorkflowTypeTests(unittest.TestCase):
         ceiling = intake._max_deadline(keepalive.MAX_HOLD_MINUTES * 60.0)
         self.assertLessEqual(intake.DEADLINES["motion.pitch"] + 4 * intake.PER_AUDIENCE_MINUTES["motion"], ceiling)
 
+    def test_the_commissioner_says_the_usual_deadline_and_the_ceiling(self):
+        """What the request page compares a run's minutes with: the allowance before this host clamps it, and the clamp."""
+        brief = "".join(f"Audience {chr(65 + i)}: Somewhere\n" for i in range(3))
+        with mock.patch.object(intake, "MAX_DEADLINE_MINUTES", 38), mock.patch.object(keepalive, "SELF_URL", ""):
+            usual, ceiling, why = intake.Commissioner(None).deadlines("motion", "promo", brief)
+        self.assertEqual((usual, ceiling), (90 + 25, 38))
+        self.assertIn("POLSON_HOST_TIMEOUT_SECONDS", why)
+        self.assertIsNone(intake.usual_deadline("nothing", "", ""), "no entry: the CLI's own default")
+        self.assertEqual(intake.usual_deadline("trailer", "", ""), intake.DEADLINES["motion"], "a former name reads as its new one")
+
     def test_audiences_are_counted_by_letter(self):
         self.assertEqual(intake.audiences_in("Audience A: Tokyo\nAudience B: Lagos\n  Audience C : Dubai"), 3)
         self.assertEqual(intake.audiences_in("Audience A: Tokyo\nAudience A: Tokyo again"), 1)

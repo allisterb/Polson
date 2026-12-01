@@ -72,6 +72,16 @@ public class ExpectationRecordingTests : TestsRuntime, IDisposable
         Assert.Contains("recorded by Verify.image", result.Error);
     }
 
+    /// <summary>A film's length is Verify.film's to record too: the agent that cut the film would otherwise write it passed.</summary>
+    [Fact]
+    public async Task TestALengthClaimCannotBeWrittenByHand()
+    {
+        var result = await Run("Stage.check('Delivered length of artifacts/final_a.mp4: the length the brief asks for', true);");
+
+        Assert.False(result.Success);
+        Assert.Contains("recorded by Verify.film", result.Error);
+    }
+
     /// <summary>The verdict comes back, so the call reads as the test it is.</summary>
     [Fact]
     public async Task TestCheckReturnsTheVerdict()

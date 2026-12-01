@@ -24,6 +24,7 @@ funds, **when the brief states them**; how it is told (below); the length; narra
 | The documents — file, what each is (deck, model, metrics), and its date | |
 | The company, as its documents name it | |
 | Told as — the company's own pitch, or a retelling of a past deck | |
+| From the deck — Reimagine it, Keep its look, or Follow it closely (*Keep its look* when the brief does not say) | |
 | Stage, raise and use of funds — each from the brief, from the deck, or not stated | |
 | Length (2 minutes by default) and narration (Enabled, or Disabled) | |
 | Anything explicitly ruled out | |
@@ -35,6 +36,23 @@ funds, **when the brief states them**; how it is told (below); the length; narra
   company, its valuation or its later rounds — none of it is in the documents, and a retelling that knows the ending
   is a different film. The title says what it is (*"Based on UberCab's 2008 pitch deck"*), and the end card says
   *"A retelling for illustration. Not affiliated with <company>."*
+
+**From the deck** (the brief's `- From the deck:` line, **Keep its look** when it has none) decides the look, and
+under one value the order. The case — every figure, label and check below — is the deck's under all three.
+- **Reimagine it**: your palette and type (*Visual style*, below), in an investor's order (*Scenes*).
+- **Keep its look**: the deck's palette, type and devices, in an investor's order. Read them in a `Documents.ask` of
+  their own after the content read — the ground and text colours, the accent and what it marks, the typefaces (kind,
+  weight, case), the recurring devices, and the pages each is seen on. The engine sends the deck's picture pages with
+  its text, so **a colour from that answer is a reading of a picture**: show the swatches in Q1 for the director to
+  confirm. Set the type in an installed face of the same kind, named as a match, never as the deck's own font. This is
+  the palette `dos.md` and the board's checks hold the film to. Every scene is still a picture of the deck's facts in
+  that system; the slides' layouts are not traced.
+- **Follow it closely**: the deck's look, as above, **and the deck's order** — its sections as the scenes, in its
+  sequence, the title first and the ask last. Stage 1a's questions are still asked, and what the deck's order leaves
+  unanswered goes to Q1 rather than being moved.
+- **A retelling never takes the deck's look**, whatever this says: a film in the company's own colours and type passes
+  as the company's. Make it as *Reimagine it*, and say so in Q1 if the brief asked otherwise.
+- Record it in `direction.md` with *Told as*: the setting and where it came from (the brief, or unstated).
 
 ### Stage 1 — the reading: the deck in one call
 
@@ -235,7 +253,8 @@ Stage.check('every figure\'s label is the deck\'s own claim', unsupported.length
 ### Scenes
 
 The deck has more than the film can hold. **Choose by an investor's questions, in an investor's order** — Stage 1a's
-answers say which the deck can carry — and drop a scene rather than rush one. The first half answers Calacanis's four
+answers say which the deck can carry — and drop a scene rather than rush one. Under *Follow it closely* the order is
+the deck's instead (*From the deck*, above), and the list below is what to check it against. The first half answers Calacanis's four
 founder questions, as his meetings do (ch. 18); the second, his tactical ones (ch. 19):
 
 1. **Title** (3–4 s): the company and one line of what it does — and, for a retelling, *"Based on <company>'s <year>
@@ -330,7 +349,7 @@ once, before the beats, and record it in `direction.md` with its reasons.
   it: a partial edit (Manual 25 §12c), which says *the same number* without a word.
 - **The ask is the resolve.** Design the end on the ask first, and let the earlier scenes lead to it (§12b).
 - **The design board before motion, the books at the end.** The case is the deck's, so there is no concept to choose;
-  the look is yours. Draw the design board as the instructions say — a frame per scene, the figure scenes, the
+  the look is yours or the deck's, as *From the deck* says. Draw the design board as the instructions say — a frame per scene, the figure scenes, the
   projections and the ask among them — with `treatment.md` and `dos.md`, and hold the film to the board in Stage 5.
   `pitch.pdf` is the case as a client reads it, in the order Shaw's pitch books lead a reader through an idea
   (*Design for Motion*, ch. 4): a cover naming the company as the client; the case in a sentence and the treatment
@@ -338,9 +357,10 @@ once, before the beats, and record it in `direction.md` with its reasons.
   the resolve frame; what happens next; and *Thank you.* Set it in the film's typeface and accent on a neutral ground.
   `process.pdf` carries the scene list, the label confirmations and *An investor's read* (Stage 1a) — the evidence a
   client can check, kept out of the pitch's way.
-- **Your palette, not the company's.** One accent and its tints on a neutral; contrast 4.5 : 1 for text. Do not rebuild
-  the company's identity — its colour as the whole palette, its typeface, its devices. For a retelling this is the
-  whole difference between a film *about* the deck and one passing as the company's.
+- **Your palette, unless the company's own pitch keeps the deck's look** (*From the deck*, above). Yours is one accent
+  and its tints on a neutral; contrast 4.5 : 1 for text either way. Under *Reimagine it*, and always in a retelling, do
+  not rebuild the company's identity — its colour as the whole palette, its typeface, its devices: for a retelling
+  that is the whole difference between a film *about* the deck and one passing as the company's.
 - **Budget the frame**: time `comp.render(t)` on each scene's busiest moment before encoding.
 
 ### Layout — measured, not eyeballed
@@ -416,7 +436,8 @@ number: look at its frame before deciding. The check records its own verdict; do
 
 ### Questions, for a pitch
 
-- **Q1** (after the reading, before any design): the scene list with its length per scene; each scene's claim and
+- **Q1** (after the reading, before any design): *From the deck*, with the deck's swatches where its look is kept;
+  the scene list with its length per scene; each scene's claim and
   figures, each marked found, computed, from the brief, from an image, or left out, **with its kind and its label's
   confirmation from Stage 1b**; every
   disagreement between a derivation and its printed result, and between the deck and the model; and the sections
@@ -432,7 +453,8 @@ The documents (file, what each is, its date, pages), **who read them** (`provena
 how the film is told and why, **an investor's read** — the nine questions as a `Question | Answered | Page | The deck's
 answer` table, gaps and warnings included — then **one section per scene**: the claim, every figure with its kind, page and the quote
 it was found in, every computed value with its working, every figure from the brief, anything left out and why. Then
-the shared system — type, palette, the marks for actual and projected — with its reasons. The read-back's result goes
+the shared system — type, palette (yours, or the deck's with its pages and whether the director confirmed it), the
+marks for actual and projected — with its reasons. The read-back's result goes
 last.
 
 **The audience gets a section of its own, before the scenes**: who is watching and where, as the brief has it, then

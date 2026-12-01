@@ -320,6 +320,16 @@ def audiences_in(brief: str) -> int:
     return len(set(AUDIENCE_LINE.findall(brief)))
 
 
+def usual_deadline(workflow: str, kind: str, brief: str) -> int | None:
+    """The minutes this form gives the workflow and type for the brief's audiences, before this host's ceiling clamps
+    them; None where the CLI's own default applies. A `_qloo` twin takes its base workflow's, as the CLI does."""
+    base = base_workflow(canonical(workflow))
+    minutes = DEADLINES.get(f"{base}.{kind}", DEADLINES.get(base))
+    if minutes is not None and (extra := audiences_in(brief) - AUDIENCES_IN_DEADLINE.get(base, 2)) > 0:
+        minutes += PER_AUDIENCE_MINUTES.get(base, 0) * extra
+    return minutes
+
+
 def _base_token_cap() -> int | None:
     """The deployment's per-run token cap, read off `studio` as tolerantly as `_after_deadline_seconds` reads it."""
     try:
@@ -856,11 +866,8 @@ def check(name: str, workflow: str, kind: str, brief: str, deadline: str = "",
     # The host's own allowance, clamped to what this host can stop cleanly. Where the two disagree the smaller
     # wins: a poster's 45 is offered whole with the keepalive on and as 38 without it, never past the run limit.
     # A `_qloo` twin takes its base workflow's allowances, as the CLI does.
-    base = base_workflow(workflow)
-    minutes = DEADLINES.get(f"{base}.{kind}", DEADLINES.get(base))
+    minutes = usual_deadline(workflow, kind, brief)
     if minutes is not None:
-        if (extra := audiences_in(brief) - AUDIENCES_IN_DEADLINE.get(base, 2)) > 0:
-            minutes += PER_AUDIENCE_MINUTES.get(base, 0) * extra
         minutes = min(minutes, MAX_DEADLINE_MINUTES)
     if (asked := deadline.strip()):
         try:
@@ -972,6 +979,22 @@ class Commissioner:
     def running(self, name: str) -> bool:
         """Whether this host is working project `name` now: a model turn can be minutes with nothing written."""
         return running(name)
+
+    def deadlines(self, workflow: str, kind: str, brief: str) -> tuple[int | None, int, str]:
+        """The workflow's usual minutes for this brief, this host's ceiling, and what sets the ceiling, so the request
+        page can say when a run was given less than its workflow usually gets.
+
+        polson_graphics_studio_promo_5 (2026-11-30) was a motion promo for two audiences, whose allowance is 90 minutes,
+        on a local studio started without `POLSON_HOST_TIMEOUT_SECONDS`: it had 38, cut its film to half the brief's
+        length, and nothing on the page said why the run was squeezed.
+        """
+        if keepalive.SELF_URL:
+            why = f"the longest a run is held awake here, {keepalive.MAX_HOLD_MINUTES:.0f} minutes, less the time to stop it cleanly"
+        else:
+            raised = _max_deadline(7800.0)
+            why = (f"its {REQUEST_TIMEOUT_SECONDS / 60:.0f}-minute run limit, less the time to stop it cleanly. Start the studio "
+                   f"with POLSON_HOST_TIMEOUT_SECONDS raised to give runs more (7800 allows {raised} minutes)")
+        return usual_deadline(workflow, kind, brief), MAX_DEADLINE_MINUTES, why
 
     async def commission(self, name: str, workflow: str, kind: str, brief: str,
                          documents: list[Path], auto: bool = False,

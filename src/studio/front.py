@@ -68,6 +68,32 @@ def read_request(project: Path) -> dict[str, Any]:
         return {}
 
 
+def short_deadline(commissioner: Any, manifest: dict[str, Any], brief: str, deadline: int) -> str:
+    """What the request page says when the run was given less time than its workflow usually gets here; "" otherwise.
+
+    Asked of the host's commissioner (`adk_agent.intake.Commissioner.deadlines`), which knows the allowances and its own
+    ceiling; a host without one says nothing. polson_graphics_studio_promo_5 (2026-11-30) had 38 minutes of its usual 90
+    on a local studio started without `POLSON_HOST_TIMEOUT_SECONDS`, and nothing here said the run was squeezed.
+    """
+    ask = getattr(commissioner, "deadlines", None)
+    if not deadline or not callable(ask):
+        return ""
+    # Only the director's words count audiences: the template around them is not theirs.
+    words = brief.split("BRIEF-BEGIN", 1)[-1].split("BRIEF-END", 1)[0]
+    workflow, kind = str(manifest.get("workflow") or ""), str(manifest.get("type") or "")
+    try:
+        usual, ceiling, why = ask(workflow, kind, words)
+    except Exception as exc:                                     # noqa: BLE001 - a note, never a broken page
+        _logger.warning("front: cannot read the usual deadline for %s (%s)", manifest.get("id"), exc)
+        return ""
+    if not usual or deadline >= usual:
+        return ""
+    what = " ".join(w for w in (workflow.replace("_", " "), kind) if w)
+    cause = f" This studio caps a run at {ceiling} minutes: {why}." if deadline >= ceiling else ""
+    return (f"This run has {deadline} minutes, short of the {usual} a {what} for this brief usually gets, so expect it to "
+            f"cut stages or scale back the work.{cause}")
+
+
 def can_say(run: Run | None) -> bool:
     """Whether words typed on the request page will reach the agent while it works.
 
@@ -572,15 +598,17 @@ def install(app: FastAPI, templates: Jinja2Templates, base, contain) -> None:
         brief_html = app_mod.MARKDOWN.render(brief) if brief and app_mod.MARKDOWN is not None else ""
         # The commission's deadline, for the Progress card's clock: what the project was given, as `project.json` has it.
         try:
-            deadline = int(json.loads((project / "project.json").read_text(encoding="utf-8")).get("deadlineMinutes") or 0)
-        except (OSError, ValueError, TypeError):
-            deadline = 0
+            manifest = json.loads((project / "project.json").read_text(encoding="utf-8"))
+            deadline = int(manifest.get("deadlineMinutes") or 0)
+        except (OSError, ValueError, TypeError, AttributeError):
+            manifest, deadline = {}, 0
+        short = short_deadline(request.app.state.commissioner, manifest, brief, deadline)
 
         # A driven run answers through its own director. An observed one only where the agent is in this
         # process (the ADK runtime); elsewhere the host owns the question and the page shows it read-only.
         answerable = run is not None and (not run.observed or observe_mod._ask_channel() is not None)
         return page(request, "request.html", "requests", row=row, run=run, brief=brief, brief_html=brief_html,
-                    answerable=answerable, deadline=deadline,
+                    answerable=answerable, deadline=deadline, short=short,
                     sayable=can_say(run),
                     card=row["card"],
                     learned=learned_from(project, run, row["events"]),

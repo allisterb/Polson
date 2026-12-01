@@ -601,6 +601,59 @@ public class VerifyTests : TestsRuntime, IDisposable
         Assert.Null(SizeCheck("artifacts/draft_a.mp4"));
     }
 
+    /// <summary>
+    /// A delivered film is measured against the brief's length too, as a check of its own. polson_graphics_studio_promo_5
+    /// delivered 90 s films to a brief asking for 3 minutes.
+    /// </summary>
+    [Fact]
+    public async Task TestADeliveredFilmIsMeasuredAgainstTheBriefsLength()
+    {
+        if (!FFmpeg.Available || !SkiaSharp.SKFontManager.Default.GetFontFamilies().Contains("Arial")) { Info("Skipped: needs ffmpeg and Arial."); return; }
+        File.WriteAllText(Path.Combine(root, "brief.md"), "# Brief\n\n- Sizes: Landscape 320 × 180 px\n- Duration: 4 seconds\n");
+        MotionComposition Film(double seconds)
+        {
+            var comp = new MotionToolkit(root).Composition(new Hashtable { ["width"] = 320d, ["height"] = 180d, ["fps"] = 12d, ["duration"] = seconds });
+            comp.Fill(new Hashtable { ["color"] = "#ffffff" });
+            comp.Text(new Hashtable { ["text"] = "BE COOL", ["family"] = "Arial", ["size"] = 30d, ["origin"] = new[] { 160d, 90d } });
+            return comp;
+        }
+        var shortFilm = Film(2);
+        shortFilm.SaveVideo("artifacts/final_a.mp4");
+        var right = Film(4);
+        right.SaveVideo("artifacts/final_b.mp4");
+
+        var events = new List<(string Type, IReadOnlyDictionary<string, object?> Data)>();
+        var watched = new JsonObject { ["items"] = new JsonArray(new JsonObject { ["text"] = "BE COOL", ["from"] = 0, ["to"] = 2 }) }.ToJsonString();
+        using var video = new VideoReader([new NemotronEndpoint(NemotronEndpoint.Nebius, "https://tf.example/v1", "k", NemotronEndpoint.NebiusModel)],
+            new DocumentBudget(5), root, http: new HttpClient(new Answer(watched)));
+        var verify = new VerifyToolkit(video, root, null, (type, data) => events.Add((type, data)));
+        IReadOnlyDictionary<string, object?>? LengthCheck(string film) =>
+            events.LastOrDefault(e => e.Type == "check" && (string?)e.Data["claim"] == VerifyToolkit.LengthClaim(film)).Data;
+
+        var a = await verify.Film(shortFilm, "artifacts/final_a.mp4");
+        Assert.Matches(@"artifacts/final_a\.mp4 runs 2(\.\d)? s, and the brief asks for 4 seconds\. The length is the director's", (string)a["summary"]!);
+        Assert.Equal(false, LengthCheck("artifacts/final_a.mp4")?["passed"]);
+        Assert.Equal(4d, events.Last(e => e.Type == "film.verify").Data["askedSeconds"]);
+
+        var b = await verify.Film(right, "artifacts/final_b.mp4");
+        Assert.DoesNotContain("the brief asks for", (string)b["summary"]!);
+        Assert.Equal(true, LengthCheck("artifacts/final_b.mp4")?["passed"]);
+    }
+
+    /// <summary>The brief's <c>- Duration:</c> as the form and hand-written briefs word it.</summary>
+    [Theory]
+    [InlineData("3 minutes", 180d)]
+    [InlineData("180 seconds", 180d)]
+    [InlineData("1 minute 30 seconds", 90d)]
+    [InlineData("a 45-second spot", 45d)]
+    [InlineData("90s", 90d)]
+    public void TestTheBriefsDurationIsReadInSeconds(string words, double seconds)
+    {
+        File.WriteAllText(Path.Combine(root, "brief.md"), $"# Brief\n\n- Duration: {words}\n");
+        Assert.Equal(seconds, DrawingMcpTools.AskedLength("artifacts/final_a.mp4", root)?.Seconds);
+        Assert.Null(DrawingMcpTools.AskedLength("artifacts/draft_a.mp4", root));
+    }
+
     /// <summary>A film of three lines and a source line, encoded at 320 × 180 for 3 s, and the reader's answer to it.</summary>
     private async Task<Dictionary<string, object?>> CheckFilm(string name, JsonArray read)
     {

@@ -107,6 +107,8 @@
         {#- How long it has been working, and how long it has left of its deadline (front.js counts it). -#}
         {% if run %}<p class="fr-clock" data-clock data-deadline="{{ deadline or '' }}" hidden>
           <span data-clock-elapsed></span><span class="fr-small" data-clock-left></span></p>{% endif %}
+        {#- A run given less than its workflow's usual time here (front.py `short_deadline`): said, so a thin result has its cause beside it. -#}
+        {% if short %}<p class="fr-small" data-short-deadline style="margin-top: var(--space-3)">{{ short }}</p>{% endif %}
         <div class="ps-meter" data-budget hidden style="margin-top: var(--space-5)">
           <div class="ps-meter-head"><span class="ps-meter-label">Image requisitions</span><span class="ps-meter-value" data-budget-value></span></div>
           <div class="ps-meter-track" role="meter" aria-label="Image requisitions" aria-valuemin="0"><div class="ps-meter-fill" data-budget-fill style="width:0"></div></div>

@@ -40,6 +40,10 @@ public sealed partial class StageApi
         if (clean.StartsWith(VerifyToolkit.SizePrefix, StringComparison.OrdinalIgnoreCase))
             throw new ArgumentException($"Stage.check: a claim beginning '{VerifyToolkit.SizePrefix}' is recorded by Verify.film itself, "
                 + "from the encoded film. Encode at the brief's size and check it again; do not write its verdict.");
+        if (clean.StartsWith(VerifyToolkit.LengthPrefix, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"Stage.check: a claim beginning '{VerifyToolkit.LengthPrefix}' is recorded by Verify.film itself, "
+                + "from the encoded film. Make it at the brief's length and check it again, or say in your report why it is not; "
+                + "do not write its verdict.");
     }
 
     /// <summary>

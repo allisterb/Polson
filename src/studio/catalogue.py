@@ -306,6 +306,15 @@ FORMATS: dict[str, tuple[Format, ...]] = {
 #: Whether a film is spoken as well as set on screen. Disabled, every word is on screen and the film is silent.
 NARRATION = Extra("narration", "Narration", ("Enabled", "Disabled"), "Enabled")
 
+#: How much of an attached deck's own design and story a pitch film takes; the case is the deck's under all three. Left
+#: unsaid, each model decided for itself: polsonpromo3 (Claude) invented a palette and told a story, polsonpromo5
+#: (Gemini 4 Hydrogen) took the deck's colours and retold it slide by slide, from the same brief (2026-11-30). The type
+#: files say what each value changes, and treat a brief without the line as the default.
+FROM_DECK = Extra("from_deck", "From the deck", ("Reimagine it", "Keep its look", "Follow it closely"), "Keep its look",
+                  placeholder="Reimagine it: our own look and story, the deck as evidence. Keep its look: its colours "
+                              "and type, a story of our own. Follow it closely: its look and its order.",
+                  about=True)
+
 #: What a video card's .webp is when the film is narrated: an animated WebP has no sound, so the film itself is the MP4
 #: and the WebP a silent copy beside it (the motion template: "A film with sound stays a video").
 SILENT_PREVIEW = "Silent preview"
@@ -408,6 +417,7 @@ CARDS: tuple[Card, ...] = (
                        "The company's own pitch", about=True),
                  Extra("stage", "Stage", ("As the deck says", "Pre-seed", "Seed", "Series A", "Series B or later"),
                        "As the deck says", about=True),
+                 FROM_DECK,
                  Extra("raise", "The raise", placeholder="Amount and instrument, as the company states it; blank for the deck's words",
                        long=True, rows=2),
                  Extra("use_of_funds", "Use of funds", placeholder="What the money is for, if the deck does not say", long=True),
@@ -421,6 +431,8 @@ CARDS: tuple[Card, ...] = (
     # brief is the whole case, and the type says the film is only as full as the brief.
     Card("motion-pitch", "Motion pitch", "video", "Video · 90 seconds, a pitch for anything from your material",
          (Route("motion", "Motion graphics pitch"),),
+         image="motion-pitch.webp", alt="A pitch film introducing Polson Graphics Studio beside a chart whose title, "
+                                        "figure and bars each carry their own selection handles",
          extras=(Extra("subject", "Subject", placeholder="Its name, and what it is in one sentence", long=True, rows=2,
                        subject=True),
                  Extra("persuades", "Who it persuades", placeholder="Who they are, and what they already know", long=True,
@@ -429,7 +441,8 @@ CARDS: tuple[Card, ...] = (
                        long=True, rows=2),
                  Extra("ask", "What they should do next", placeholder="The ask, worded as it may appear", long=True,
                        rows=2),
-                 Extra("duration", "Duration", ("60 seconds", "90 seconds", "2 minutes"), "90 seconds"),
+                 FROM_DECK,
+                 Extra("duration", "Duration", ("60 seconds", "90 seconds", "2 minutes", "3 minutes"), "90 seconds"),
                  NARRATION),
          audiences=True, audiences_optional=True, types=("promo",),
          brief="A narrated motion pitch for the subject, made from the attached material: it should leave the viewer "
@@ -616,10 +629,14 @@ class Commission:
         return (NARRATION.label, "Enabled") in self.extras
 
     def audience_lines(self) -> list[str]:
-        """'Audience A: Tokyo, aged 45 to 54, in Japanese', as the poster and trailer briefs name them. English unsaid."""
+        """'Audience A: Tokyo, aged 45 to 54, in Japanese', as the poster and trailer briefs name them.
+
+        **English is said, not left unsaid.** polson_graphics_studio_promo_5 (2026-11-30) read "Audience B: Santiago, Chile"
+        as a Spanish film and called it the brief's specification; the language is the director's choice, so every line names it.
+        """
         words, tongues = dict(AGE_BANDS), dict(LANGUAGES)
         return [f"Audience {chr(65 + i)}: {place}" + (f", aged {words[age]}" if age else "")
-                + (f", in {tongues[lang]}" if lang else "")
+                + f", in {tongues[lang]}"
                 + (f" (its text {EYE_NOTE}: the read-back cannot read {tongues[lang]})" if lang in checked_by_eye() else "")
                 for i, (place, age, lang) in enumerate(self.audiences)]
 

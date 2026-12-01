@@ -361,6 +361,25 @@ public partial class DrawingMcpTools
     internal static string[] SizeNames((int W, int H)[] sizes) => [.. sizes.Select(a => $"{a.W} × {a.H}")];
 
     /// <summary>
+    /// The length the brief's <c>- Duration:</c> line asks for, in seconds and as written (<c>3 minutes</c>, <c>180 seconds</c>,
+    /// <c>1 minute 30 seconds</c>), when <paramref name="file"/> is a deliverable; null when it is not, or the brief names none.
+    /// </summary>
+    internal static (double Seconds, string Words)? AskedLength(string file, string? projectRoot)
+    {
+        var name = Path.GetFileNameWithoutExtension(file.Trim());
+        if (!name.StartsWith("final", StringComparison.OrdinalIgnoreCase) && !name.StartsWith("output", StringComparison.OrdinalIgnoreCase))
+            return null;
+        var brief = projectRoot is null ? null : Path.Combine(projectRoot, "brief.md");
+        if (brief is null || !File.Exists(brief)) return null;
+        var line = File.ReadLines(brief).FirstOrDefault(l => l.TrimStart().StartsWith("- Duration:", StringComparison.OrdinalIgnoreCase));
+        if (line is null) return null;
+        var words = line.Trim()["- Duration:".Length..].Trim();
+        var seconds = BriefLength().Matches(words).Sum(m => double.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture)
+            * (m.Groups[2].Value.StartsWith("m", StringComparison.OrdinalIgnoreCase) ? 60 : 1));
+        return seconds > 0 ? (seconds, words) : null;
+    }
+
+    /// <summary>
     /// The pictures the brief supplies to be placed — its <c>- Logo, in documents/:</c> and <c>- Images to include, in
     /// documents/:</c> lines, as the composer writes them — as project paths (<c>documents/logo.svg</c>). Empty when it
     /// names none.
@@ -389,6 +408,9 @@ public partial class DrawingMcpTools
 
     [GeneratedRegex(@"(\d{2,5})\s*[×xX]\s*(\d{2,5})")]
     private static partial Regex BriefSize();
+
+    [GeneratedRegex(@"(\d+(?:\.\d+)?)[\s-]*(min(?:ute)?s?\b|m\b|sec(?:ond)?s?\b|s\b)", RegexOptions.IgnoreCase)]
+    private static partial Regex BriefLength();
 
     internal static string OutputFormat(string? format, string? outFile)
     {

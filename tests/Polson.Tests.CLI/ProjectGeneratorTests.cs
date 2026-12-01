@@ -733,6 +733,7 @@ public partial class ProjectGeneratorTests : TestsRuntime, IDisposable
         Assert.Contains("A projection looks like a projection", pitch, StringComparison.Ordinal);
         Assert.Contains("### Stage 1a — the questions an investor asks of it", pitch, StringComparison.Ordinal);
         Assert.Contains("**Why now**, if the deck says", pitch, StringComparison.Ordinal);
+        Assert.Contains("**A retelling never takes the deck's look**", pitch, StringComparison.Ordinal);
         Assert.Contains("## An audience's language", pitch, StringComparison.Ordinal);   // shared with the poster
         Assert.DoesNotContain("{{LANGUAGE}}", pitch, StringComparison.Ordinal);
         Assert.Contains($"### Manual 13 — {PolsonManuals.Find("13")!.Title}", pitch, StringComparison.Ordinal);
@@ -751,6 +752,7 @@ public partial class ProjectGeneratorTests : TestsRuntime, IDisposable
         Assert.Contains("## The type: promo", promo, StringComparison.Ordinal);
         Assert.Contains("### The spine — before anything is read closely", promo, StringComparison.Ordinal);
         Assert.Contains("### Stage 1b — every claim confirmed by the material", promo, StringComparison.Ordinal);
+        Assert.Contains("### From the deck — how much of the material's own design and story the film takes", promo, StringComparison.Ordinal);
         Assert.DoesNotContain("## The type: pitch", promo, StringComparison.Ordinal);
         Assert.DoesNotContain("{{LANGUAGE}}", promo, StringComparison.Ordinal);
         Assert.Contains($"### Manual 13 — {PolsonManuals.Find("13")!.Title}", promo, StringComparison.Ordinal);

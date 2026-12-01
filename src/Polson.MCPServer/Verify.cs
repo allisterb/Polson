@@ -82,7 +82,7 @@ public sealed partial class VerifyToolkit
 
         var full = ProjectPath.Resolve(projectRoot, videoPath, "video", "Read");
         if (!File.Exists(full)) throw new FileNotFoundException($"Verify.film: '{videoPath}' is not in the project. Encode it first.", full);
-        var frameSize = FrameSize(videoPath, full);
+        var (frameSize, length) = Measure(videoPath, full);
 
         // A film over the watcher's limit is watched as a smaller copy. becool2's grainy 1080 master was 65 MB, and the agent
         // made a 634 × 356 copy by hand after two refusals (2026-10-25). Strays' frames are still cut from the film itself.
@@ -182,13 +182,19 @@ public sealed partial class VerifyToolkit
         await Attest(items, stated, t => sources.Wholly(t, computed, scale));
         var check = Hold(new FilmCheck(videoPath, comp.Duration, items, strays, answer.Provenance?.Model, answer.Provenance?.Endpoint)
             { Hash = Hash(full), Ignored = ignored, UnreadableScripts = Scripts, TimeScale = timeScale, Shifts = shifts,
-              ReadTo = read.Select(r => r.To ?? r.From).Max(), Watched = over is null ? null : watched, FilmBytes = over, Limit = limit, Size = frameSize });
-        // Measured, so recorded as its own check: the read-back's verdict is about the film's text.
+              ReadTo = read.Select(r => r.To ?? r.From).Max(), Watched = over is null ? null : watched, FilmBytes = over, Limit = limit, Size = frameSize, Length = length });
+        // Measured, so recorded as checks of their own: the read-back's verdict is about the film's text.
         if (frameSize is { Width: > 0 } s)
             record?.Invoke("check", new Dictionary<string, object?>
             {
                 ["claim"] = SizeClaim(videoPath), ["passed"] = s.Fits, ["by"] = "verify",
                 ["detail"] = $"{s.Width} × {s.Height} px; the brief asks for {string.Join(" or ", s.Asked)}.",
+            });
+        if (length is { Error: null } l)
+            record?.Invoke("check", new Dictionary<string, object?>
+            {
+                ["claim"] = LengthClaim(videoPath), ["passed"] = l.Fits, ["by"] = "verify",
+                ["detail"] = $"{l.Seconds:0.#} s; the brief asks for {l.Said}.",
             });
         return check;
     }
@@ -503,33 +509,46 @@ public sealed partial class VerifyToolkit
 
     internal const string SizePrefix = "Delivered size of ";
 
+    /// <summary>The claim a film's length check records: reserved for <c>Verify</c>; <c>Stage.check</c> refuses it.</summary>
+    internal static string LengthClaim(string name) => $"{LengthPrefix}{name}: the length the brief asks for";
+
+    internal const string LengthPrefix = "Delivered length of ";
+
     /// <summary>
-    /// The film's frame size against the brief's <c>- Sizes:</c>, when it is a deliverable (<c>final*</c>, <c>output*</c>) and
-    /// the brief names any; null otherwise. Read from the encoded file, which is what is delivered.
+    /// The film's frame size and length against the brief's <c>- Sizes:</c> and <c>- Duration:</c>, when it is a deliverable
+    /// (<c>final*</c>, <c>output*</c>) and the brief names them; each null otherwise. Read from the encoded file, which is
+    /// what is delivered.
     /// </summary>
     /// <remarks>
     /// lanternkeeperadk3 (2026-11-15) encoded both trailers at 1280 × 720 to a brief asking for 1920 × 1080, and both
     /// read-backs passed: they read text, and nothing compared the size, as <c>ExecuteScript</c> does for a still.
+    /// polson_graphics_studio_promo_5 (2026-11-30) delivered 90 s films to a brief asking for 3 minutes, citing "attention
+    /// span", and nothing compared the length either.
     /// </remarks>
-    private FilmFrameSize? FrameSize(string videoPath, string full)
+    private (FilmFrameSize? Size, FilmLength? Length) Measure(string videoPath, string full)
     {
-        if (DrawingMcpTools.AskedSizes(videoPath, projectRoot) is not { } asked) return null;
-        var names = DrawingMcpTools.SizeNames(asked);
+        var asked = DrawingMcpTools.AskedSizes(videoPath, projectRoot);
+        var length = DrawingMcpTools.AskedLength(videoPath, projectRoot);
+        if (asked is null && length is null) return (null, null);
+        var names = asked is null ? [] : DrawingMcpTools.SizeNames(asked);
+        (FilmFrameSize?, FilmLength?) Unread(string why) =>
+            (asked is null ? null : new(0, 0, names, false, why), length is { } l ? new(0, l.Seconds, l.Words, false, why) : null);
         FFmpeg.VideoFormat? format = Path.GetExtension(full).ToLowerInvariant() switch
         {
             ".mp4" => FFmpeg.VideoFormat.Mp4,
             ".webm" => FFmpeg.VideoFormat.WebM,
             _ => null,
         };
-        if (format is null) return new(0, 0, names, false, "it is not an .mp4 or .webm");
+        if (format is null) return Unread("it is not an .mp4 or .webm");
         try
         {
             var info = FFmpeg.Probe(full, videoPath, format.Value, "Verify.film");
-            return new(info.Width, info.Height, names, asked.Any(a => a.W == info.Width && a.H == info.Height), null);
+            return (asked is null ? null : new(info.Width, info.Height, names, asked.Any(a => a.W == info.Width && a.H == info.Height), null),
+                length is { } l ? new(info.Seconds, l.Seconds, l.Words, FilmLength.Within(info.Seconds, l.Seconds), null) : null);
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or TimeoutException or IOException)
         {
-            return new(0, 0, names, false, ex.Message);
+            return Unread(ex.Message);
         }
     }
 
@@ -871,6 +890,16 @@ public sealed partial class VerifyToolkit
 /// <summary>A film's frame size against the sizes its brief asks for; <c>Error</c> when the file could not be read.</summary>
 public sealed record FilmFrameSize(int Width, int Height, string[] Asked, bool Fits, string? Error);
 
+/// <summary>A film's length against the length its brief asks for (<c>Words</c> as the brief wrote it); <c>Error</c> when unread.</summary>
+public sealed record FilmLength(double Seconds, double Asked, string Words, bool Fits, string? Error)
+{
+    /// <summary>Within a second, or 3% of a long film: an encode's last frame or an audio tail is not a different length.</summary>
+    internal static bool Within(double seconds, double asked) => Math.Abs(seconds - asked) <= Math.Max(1, asked * 0.03);
+
+    /// <summary>The brief's words, with the seconds beside them when it named minutes.</summary>
+    internal string Said => Words.Contains("min", StringComparison.OrdinalIgnoreCase) ? $"{Words} ({Asked:0.#} s)" : Words;
+}
+
 /// <summary>One reading of something the piece never set, held until the agent has looked at its frame or crop.</summary>
 public sealed class ReadBackStray(int number, string read, double? at, string? frame, string? frameError, string? near, string kind)
 {
@@ -1068,7 +1097,10 @@ public sealed class FilmCheck(string video, double duration, Dictionary<string, 
     /// <summary>The film's frame size against the brief's sizes; null when it is not a deliverable or the brief names none.</summary>
     public FilmFrameSize? Size { get; init; }
 
-    internal override string Note => SizeNote + (TimeScale == 1 ? ""
+    /// <summary>The film's length against the brief's; null when it is not a deliverable or the brief names none.</summary>
+    public FilmLength? Length { get; init; }
+
+    internal override string Note => SizeNote + LengthNote + (TimeScale == 1 ? ""
         : $" The watcher's times came back in the wrong unit and were read ×{TimeScale:0.##} to match the film; its seconds are approximate.")
         + string.Concat(Shifts.Select(s => $" The watcher's times jumped: what it dated {s.From:0.#}–{s.To:0.#} s was {Math.Abs(s.By):0.#} s "
             + $"{(s.By > 0 ? "late" : "early")} and was moved back to the film's time; its seconds there are approximate."))
@@ -1087,6 +1119,7 @@ public sealed class FilmCheck(string video, double duration, Dictionary<string, 
         if (ReadTo is { } readTo) e["readTo"] = readTo;
         if (Watched is not null) (e["watched"], e["filmBytes"]) = (Watched, FilmBytes);
         if (Size is { Error: null } s) (e["size"], e["asked"]) = ($"{s.Width} × {s.Height}", s.Asked);
+        if (Length is { Error: null } l) (e["encodedSeconds"], e["askedSeconds"]) = (Math.Round(l.Seconds, 2), l.Asked);
         return e;
     }
 
@@ -1114,6 +1147,16 @@ public sealed class FilmCheck(string video, double duration, Dictionary<string, 
             + "If one encode at that size runs past the script limit, encode it in parts, a span a script, and join them. "
             + "The size is recorded as a check of its own, apart from this read-back, and the run page shows it while it fails: "
             + "a size you leave is named in your report, with why.",
+    };
+
+    private string LengthNote => Length switch
+    {
+        null or { Fits: true } => "",
+        { Error: { } why } unread => $" Its length could not be read ({why}), so it was not compared with the brief's {unread.Words}.",
+        var l => $" {Video} runs {l.Seconds:0.#} s, and the brief asks for {l.Said}. The length is the director's "
+            + "choice, not yours: make the film at it, and if the time left will not hold that, say so in your report and in "
+            + "direction.md, with the length you delivered and why. Never shorten it quietly, or for a reason of taste. "
+            + "The length is recorded as a check of its own, apart from this read-back, and the run page shows it while it fails.",
     };
 
     protected override string MissedNote(Dictionary<string, object?> item) => $"on screen {item["seconds"]:0.#} s";

@@ -329,6 +329,7 @@
     {% if x.options %}
     <fieldset class="ps-brief fr-choice">
       <legend class="ps-label">{{ x.label }}</legend>
+      {% if x.placeholder %}<p class="ps-hint">{{ x.placeholder }}</p>{% endif %}
       <div class="fr-choice-row">
         {% for o in x.options %}
         <label class="fr-choice-pill">

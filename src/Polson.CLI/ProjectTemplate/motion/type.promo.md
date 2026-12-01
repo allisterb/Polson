@@ -29,8 +29,44 @@ brief table in `brief.md` with these rows in place of the film ones, and ask for
 | What they should do next (the ask), and where it sends them — words only; no real URL unless the brief gives one | |
 | The material in `documents/` — file, what each is, its date — or none | |
 | A logo, a brand guide, product shots or screenshots among them (file names), or none | |
+| From the deck — Reimagine it, Keep its look, or Follow it closely (*Keep its look* when the brief does not say) | |
 | Length (90 seconds by default) and narration (Enabled, or Disabled) | |
 | Anything explicitly ruled out | |
+
+### From the deck — how much of the material's own design and story the film takes
+
+The brief's `- From the deck:` line, **Keep its look** when it has none. It settles the look and the story; **the case
+is the material's under all three**, and every rule about claims, figures and checks below holds unchanged. Left
+unsaid, models settled it by temperament: from one brief and one deck, polsonpromo3 invented a palette and told a
+story, and polsonpromo5 took the deck's colours and retold it slide by slide. "The deck" is the main document,
+whatever it is; with no material there is nothing to follow, and the look and story are yours.
+
+| From the deck | The look | The story |
+| :--- | :--- | :--- |
+| **Reimagine it** | yours, chosen with the concepts: one family, one accent on a neutral | yours: a concept carries the material's argument |
+| **Keep its look** | the material's: its palette, type and devices, read as a brand guide | yours, as under *Reimagine it* |
+| **Follow it closely** | the material's | the material's: its sections, in its order |
+
+- **Reading its look** (*Keep its look*, *Follow it closely*): in a `Documents.ask` of its own, after the content read,
+  ask for the ground and text colours, the accent and what it marks, the typefaces (kind, weight, case), the recurring
+  devices (numbering, rules, frames, a grid), and the pages each is seen on. The engine sends the deck's picture pages
+  with its text, so **a colour from that answer is a reading of a picture**: show the swatches in Q1 for the director
+  to confirm, and say so in `direction.md`. Set the type in an installed face of the same kind (a geometric sans, a
+  mono), named as a match, never as the deck's own font. This palette is the one `dos.md` and the board's checks hold
+  the film to. A brand guide in `documents/` outranks the deck where they differ.
+- **A look is a system to work in, not slides to animate.** Under *Keep its look* every scene is still a picture made
+  of the material's facts (*Visual style*, below), in the deck's colours and type; its layouts are not traced frame by
+  frame.
+- **A story of your own** (*Reimagine it*, *Keep its look*): the concept chosen in `concepts.md` carries the whole film
+  — one image, motif or device that is introduced, developed and resolved on the ask, as the treatment's shape (Manual
+  25 §13b). **Cover the argument, not the pages**: *Cover the material, then cut* still lists every idea, grouped
+  under the concept's acts, and one scene may stand for a section. A concept chosen because it "serves the full arc" of
+  the deck is a contents page: polsonpromo5 chose that way and its treatment became a list of its slides, where
+  polsonpromo3, on the same deck, kept one chart that breaks, comes back as objects and is checked.
+- **Following it closely**: no concepts (the deck is the concept; say so in `concepts.md` in a line). The scenes are
+  the deck's sections in the deck's order, each with its own headings — the hook before them and the ask after them
+  still the film's — and the treatment says which section became which scene and what was folded together.
+- **Record it** in `direction.md` under the spine: the setting and where it came from (the brief, or unstated).
 
 ### The spine — before anything is read closely
 
@@ -54,7 +90,8 @@ polsonpromo1 built the film first and drew its board from the finished compositi
 then compared the film with itself and found it 100% alike, and no concepts were ever made. The order is the check:
 
 1. **Sources**: the reading, the spine, the key messages, Stage 1b, Q1.
-2. **Concepts**: the brain dump and three concepts in `concepts.md`, one chosen, before any frame is drawn.
+2. **Concepts**: the brain dump and three concepts in `concepts.md`, one chosen, before any frame is drawn — except
+   under *Follow it closely* (*From the deck*, above).
 3. **Beats**: the scene list as one `SCENES` table (name, start, end, claims, voice line) at the top of `motion.js`, and
    the narration recorded. Every time anywhere — the board's captions, the cuts, `comp.blank`'s `cuts` — is read from
    this table, never typed again, so a scene retimed is retimed everywhere.
@@ -218,8 +255,8 @@ for (const [doc, lines] of Object.entries(byDoc)) {
   out by hand. A supplied picture known to be generated is an illustration, never a screenshot of the product at work:
   label it where it could pass for one (*What the director put in `documents/`*). A clip the material links to is
   shown, if at all, by a still the director supplies. **A brand guide in `documents/` is the subject's identity and
-  the film follows it**; with none, the palette and type are yours — one family, one accent on a neutral, contrast
-  4.5 : 1 for text — and never another organisation's.
+  the film follows it**; with none, *From the deck* decides: the deck's palette and type, or under *Reimagine it*
+  yours — one family, one accent on a neutral. Either way, contrast 4.5 : 1 for text, and never another organisation's.
 - **Other organisations by name only, as the material names them**: no logo, wordmark, product image or trade dress of
   anyone but the subject.
 - **No real person in pictures**: no face, likeness or recognisable silhouette, unless a photograph is supplied in
@@ -233,7 +270,7 @@ for (const [doc, lines] of Object.entries(byDoc)) {
 ### Scenes
 
 The material has more than the film can hold. **Choose by what the viewer needs to be persuaded, in an order that
-persuades**: the order below is Monroe's motivated sequence (Alan H. Monroe, *Principles and Types of Speech*, 1935) —
+persuades** — the deck's own order instead under *Follow it closely*. The order below is Monroe's motivated sequence (Alan H. Monroe, *Principles and Types of Speech*, 1935) —
 attention, need, satisfaction, visualisation, action — set as scenes:
 
 1. **Hook** (3–5 s) — *attention*: the one image or line from the material that makes this viewer look. The subject's
@@ -265,7 +302,8 @@ felt short: the viewer was told there was more and shown little of it.
 **Cover the material, then cut.** Before the scene list, list the material's ideas in `direction.md`, one line each
 with its page — every section heading, every stage, every check or comparison it develops. Each one is a scene, shares
 a scene with a neighbour, or is left out with its reason (*not this viewer's*, *no room*, *only a claim with nothing to
-show*). Q1 shows the list with how many ideas made the film. A scene may carry two or three of its ideas at once — a
+show*). Q1 shows the list with how many ideas made the film. Under *Reimagine it* and *Keep its look* the list is
+grouped by the concept's acts, not the deck's pages (*From the deck*, above). A scene may carry two or three of its ideas at once — a
 table's rows, a pipeline's steps — where they read in one look; it may not carry a paragraph. **What to drop**, when
 the length runs out: *what changes*, then the later *how* scenes; the hook, *what it is* and the ask always stay. **The
 length is the brief's**: cut it only on a measurement (encode one scene, time it, multiply), never on an estimate.
@@ -352,7 +390,8 @@ own verdict; do not write one for it.
 ### Questions, for a promo
 
 - **Q1** (after the reading, before any design): **the spine** — who it persuades, the belief, the ask, each quoted
-  from the brief or proposed from the material with its page; the scene list with its length per scene and what was
+  from the brief or proposed from the material with its page; *From the deck*, with the deck's swatches where its look
+  is kept; the scene list with its length per scene and what was
   dropped; each scene's claims and figures, each marked found, computed, from the brief, from an image, or left out,
   with its Stage 1b confirmation; **the gaps** — no proof, no figure for the problem, an unanswered *why this* — each
   with what a viewer will make of it. If the brief reads as a `pitch` or a `product`, say so here.
@@ -361,10 +400,12 @@ own verdict; do not write one for it.
 
 ### direction.md
 
-**The key messages first**, with the cold viewing's answer. Then **the spine** and who it persuades, then the material
+**The key messages first**, with the cold viewing's answer. Then **the spine** and who it persuades, *From the deck*
+and where it came from, then the material
 — file, what each is, its date, pages, **who read it** (`provenance.model`, any fallback). Then **one section per
 scene**: its claims with their quotes and pages, every computed value with its working, anything left out and why.
-Then the shared system — type, palette (the brand guide's, cited, or yours, with reasons), the marks for actual and
+Then the shared system — type, palette (the brand guide's, cited; the deck's, with its pages and whether the director
+confirmed it; or yours, with reasons), the marks for actual and
 projected — and the pace line with its evidence. With several audiences, one section per audience, then *Between the
 audiences*, which says first what every film shares: the scenes, the claims, the figures and the ask. The read-back's
 result goes last.

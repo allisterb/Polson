@@ -253,7 +253,7 @@ class CatalogueTests(unittest.TestCase):
         self.assertEqual((c.workflow, c.kind), ("motion", "pitch"))
         text = c.brief_text(["uber-2008.pdf"])
         for line in ("- Company: UberCab", "- Told as: A retelling of a past deck", "- Stage: As the deck says",
-                     "- The raise: $1.25M seed", "- Duration: 2 minutes", "- Narration: Enabled",
+                     "- From the deck: Keep its look", "- The raise: $1.25M seed", "- Duration: 2 minutes", "- Narration: Enabled",
                      "- Files supplied, in documents/: uber-2008.pdf"):
             self.assertIn(line, text)
         self.assertNotIn("Use of funds", text, "a field left blank is not asked for")
@@ -263,6 +263,24 @@ class CatalogueTests(unittest.TestCase):
             card.check_files(["model.csv"])
         with self.assertRaisesRegex(StudioError, "told as from the list"):
             catalogue.parse("startup-pitch", "X", "0", "", ["1920x1080"], "", [".mp4"], {"company": "X", "told_as": "Both"}, "A pitch.")
+
+    def test_both_pitch_cards_say_how_closely_to_follow_the_deck(self):
+        """Unsaid, each model chose for itself (polsonpromo3 vs polsonpromo5); the brief now says, Keep its look by default."""
+        for slug, subject in (("startup-pitch", "company"), ("motion-pitch", "subject")):
+            plain = catalogue.parse(slug, "X", "0", "", ["1920x1080"], "", [".mp4"], {subject: "X"}, "A pitch.", [], [])
+            self.assertIn("- From the deck: Keep its look\n", plain.brief_text(["deck.pdf"]), slug)
+            close = catalogue.parse(slug, "X", "0", "", ["1920x1080"], "", [".mp4"],
+                                    {subject: "X", "from_deck": "Follow it closely"}, "A pitch.", [], [])
+            self.assertIn("- From the deck: Follow it closely\n", close.brief_text(["deck.pdf"]), slug)
+            with self.assertRaisesRegex(StudioError, "from the deck from the list"):
+                catalogue.parse(slug, "X", "0", "", ["1920x1080"], "", [".mp4"], {subject: "X", "from_deck": "Copy it"},
+                                "A pitch.", [], [])
+        # Both type files the cards run say what each value does.
+        template = Path(__file__).resolve().parents[1] / "Polson.CLI" / "ProjectTemplate" / "motion"
+        for name in ("type.promo.md", "type.pitch.md"):
+            text = (template / name).read_text(encoding="utf-8")
+            for value in catalogue.FROM_DECK.options:
+                self.assertIn(value, text, f"{name} does not say what {value!r} does")
 
     def test_a_report_explainer_needs_its_pdf(self):
         card = catalogue.BY_SLUG["report-explainer"]
@@ -351,13 +369,13 @@ class CatalogueTests(unittest.TestCase):
             self.assertEqual(resolve(example), example, "every placeholder is a place the list has")
 
     def test_an_audience_may_be_in_its_own_language_from_the_list(self):
-        """English unsaid; another language named on the brief's line and in the record; one not offered refused."""
+        """English said, as any other; another language named on the brief's line and in the record; one not offered refused."""
         two = catalogue.parse("film-poster", "Seoul", "0", "film", ["1200x1800"], "", [".png"], {"film": "Seoul"}, "A poster.",
                               places=["Seoul", "London, United Kingdom"], ages=["25_to_29", ""], languages=["ko", ""])
         self.assertEqual([("Seoul, South Korea", "25_to_29", "ko"), ("London, United Kingdom", "", "")], two.audiences)
         text = two.brief_text([])
         self.assertIn("Audience A: Seoul, South Korea, aged 25 to 29, in Korean", text)
-        self.assertIn("Audience B: London, United Kingdom\n", text)
+        self.assertIn("Audience B: London, United Kingdom, in English\n", text)
         self.assertEqual(("ko", "Korean"), (two.record()["audiences"][0]["language"], two.record()["audiences"][0]["languageLabel"]))
         self.assertTrue(two.record()["audiences"][0]["readBack"])
         for bad in ("he", "fa", "Klingon"):
@@ -781,7 +799,7 @@ class FrontRoutingTests(unittest.TestCase):
         brief = page.index('id="brief"')
         for key in ("duration", "narration"):
             self.assertIn(f'name="x_{key}"', page[:brief], f"{key} should be in the header")
-        for key in ("told_as", "stage"):
+        for key in ("told_as", "stage", "from_deck"):
             self.assertNotIn(f'name="x_{key}"', page[:brief], f"{key} should be with the brief")
             self.assertGreater(page.index(f'name="x_{key}"'), brief)
         # The company is what the pitch is about: first, above the brief, and required.
@@ -789,6 +807,8 @@ class FrontRoutingTests(unittest.TestCase):
         self.assertLess(page.index('class="fr-compose-main"'), company)
         self.assertLess(company, brief)
         self.assertIn('name="x_stage" value="As the deck says" checked', page)
+        self.assertIn('name="x_from_deck" value="Keep its look" checked', page)
+        self.assertIn("Follow it closely: its look and its order.", page, "a choice with a hint shows it")
         self.assertGreater(page.index('<textarea id="x_raise" name="x_raise" rows="2"'), brief)
         self.assertGreater(page.index('<textarea id="x_use_of_funds" name="x_use_of_funds"'), brief)
         self.assertIn("data-audiences data-optional", page)
@@ -1059,6 +1079,55 @@ class FakeCommissioner:
                           "contents": [Path(d).read_bytes() for d in documents]})
         project_dir(self.root, name, workflow=workflow, policy=False)
         return f"/studio/runs/{name}-watch-1"
+
+
+class DeadlineCommissioner(FakeCommissioner):
+    """A host whose motion promo usually gets 90 minutes and whose ceiling is 38, as a local studio without a raised limit."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__(root)
+        self.asked = []
+
+    def deadlines(self, workflow, kind, brief):
+        self.asked.append((workflow, kind, brief))
+        return (90 if (workflow, kind) == ("motion", "promo") else None), 38, "its 60-minute run limit"
+
+
+class ShortDeadlineTests(unittest.TestCase):
+    """polson_graphics_studio_promo_5 had 38 of its usual 90 minutes, and nothing on its page said why it was squeezed."""
+
+    BRIEF = "Template.\nBRIEF-BEGIN\nA promo.\n- Audience A: Port-of-Spain, in English\nBRIEF-END\n| Audience Z: not theirs |"
+
+    def test_a_run_capped_below_its_usual_time_says_so_and_why(self):
+        host = DeadlineCommissioner(Path("."))
+        note = front.short_deadline(host, {"workflow": "motion", "type": "promo"}, self.BRIEF, 38)
+        self.assertIn("This run has 38 minutes, short of the 90 a motion promo", note)
+        self.assertIn("caps a run at 38 minutes: its 60-minute run limit.", note)
+        self.assertNotIn("Audience Z", host.asked[0][2], "only the director's words count audiences")
+
+    def test_a_shorter_deadline_under_the_ceiling_is_named_without_blaming_it(self):
+        note = front.short_deadline(DeadlineCommissioner(Path(".")), {"workflow": "motion", "type": "promo"}, self.BRIEF, 30)
+        self.assertIn("This run has 30 minutes", note)
+        self.assertNotIn("caps a run", note)
+
+    def test_nothing_is_said_at_full_time_or_without_a_commissioner(self):
+        host = DeadlineCommissioner(Path("."))
+        self.assertEqual(front.short_deadline(host, {"workflow": "motion", "type": "promo"}, self.BRIEF, 90), "")
+        self.assertEqual(front.short_deadline(host, {"workflow": "logo"}, self.BRIEF, 10), "", "no usual: the CLI's default")
+        self.assertEqual(front.short_deadline(None, {"workflow": "motion", "type": "promo"}, self.BRIEF, 38), "")
+        self.assertEqual(front.short_deadline(FakeCommissioner(Path(".")), {"workflow": "motion", "type": "promo"}, self.BRIEF, 38), "")
+
+    def test_the_request_page_shows_it(self):
+        root = Path(tempfile.mkdtemp(prefix="polson-front-short-"))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        project = project_dir(root, "promo", workflow="motion", policy=False)
+        manifest = json.loads((project / "project.json").read_text(encoding="utf-8"))
+        (project / "project.json").write_text(json.dumps({**manifest, "type": "promo", "deadlineMinutes": 38}), encoding="utf-8")
+        (project / "brief.md").write_text(self.BRIEF, encoding="utf-8")
+        client = TestClient(app_mod.create_app(root, Registry(), observe_only=True, commissioner=DeadlineCommissioner(root)))
+        page = client.get("/requests/promo").text
+        self.assertIn("data-short-deadline", page)
+        self.assertIn("short of the 90 a motion promo", page)
 
 
 class Refusal(Exception):
