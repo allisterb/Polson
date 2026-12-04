@@ -611,6 +611,57 @@ public partial class ProjectGeneratorTests : TestsRuntime, IDisposable
     }
 
     /// <summary>
+    /// A lesson graphic in a language is the lesson family with that language's own text as its look: one copy of each
+    /// language, shared with the infographic's types. A plain lesson leaves the language to the agent and carries none.
+    /// </summary>
+    [Fact]
+    public void TestALessonInALanguageIsTheLessonTypeWithThatLanguagesText()
+    {
+        Assert.True(ProjectGenerator.Create(Options("lessonswiss", o => { o.Workflow = "vector_infographic"; o.Type = "lesson.swiss"; })));
+        Assert.True(ProjectGenerator.Create(Options("lessonplain", o => { o.Workflow = "vector_infographic"; o.Type = "lesson"; })));
+        Assert.True(ProjectGenerator.Create(Options("swissonly", o => { o.Workflow = "vector_infographic"; o.Type = "swiss"; })));
+
+        var swiss = File.ReadAllText(Path.Combine(root, "lessonswiss", "GEMINI.md"));
+        var plain = File.ReadAllText(Path.Combine(root, "lessonplain", "GEMINI.md"));
+        var infographic = File.ReadAllText(Path.Combine(root, "swissonly", "GEMINI.md"));
+        const string lesson = "## The type: lesson", language = "## Design language: swiss";
+
+        Assert.Contains(lesson, swiss, StringComparison.Ordinal);
+        Assert.Contains(language, swiss, StringComparison.Ordinal);
+        Assert.True(swiss.IndexOf("### The look", StringComparison.Ordinal) < swiss.IndexOf(language, StringComparison.Ordinal),
+            "the language is the lesson's look");
+        Assert.Contains(lesson, plain, StringComparison.Ordinal);
+        Assert.Contains("**No exercise is worked on the graphic**", plain, StringComparison.Ordinal);
+        Assert.Contains("### Mathematics in the material — every result computed, never read", plain, StringComparison.Ordinal);
+        Assert.DoesNotContain("## Design language:", plain, StringComparison.Ordinal);
+        Assert.Contains(language, infographic, StringComparison.Ordinal);
+        Assert.DoesNotContain(lesson, infographic, StringComparison.Ordinal);
+        foreach (var token in new[] { "{{FILING}}", "{{LOOK}}" })
+            Assert.DoesNotContain(token, swiss + plain + infographic, StringComparison.Ordinal);
+        Assert.Equal(40, ProjectGenerator.DeadlineFor("vector_infographic", null, "lesson.swiss"));
+        Assert.Equal(30, ProjectGenerator.DeadlineFor("vector_infographic", null, "swiss"));
+    }
+
+    /// <summary>
+    /// A lesson film is the motion workflow's lesson type: the material is the authority, its lines confirmed, the answer
+    /// key in the teacher's notes, with the data manual and the promo's allowance.
+    /// </summary>
+    [Fact]
+    public void TestALessonFilmAnswersFromTheMaterialAndWritesTheTeachersNotes()
+    {
+        Assert.True(ProjectGenerator.Create(Options("lessonfilm", o => { o.Workflow = "motion"; o.Type = "lesson"; })));
+
+        var text = File.ReadAllText(Path.Combine(root, "lessonfilm", "GEMINI.md"));
+        foreach (var rule in new[] { "## The type: lesson", "**The material is the authority, including its words.**",
+                                     "**Decoration carries no facts.**", "### teacher_notes.md", "**a pause card**",
+                                     "**Never work an exercise on screen or in the voice**",
+                                     "### Mathematics in the material — every result computed, never read", "Verify.derivation(" })
+            Assert.Contains(rule, text, StringComparison.Ordinal);
+        Assert.Contains($"### Manual 13 — {PolsonManuals.Find("13")!.Title}", text, StringComparison.Ordinal);
+        Assert.Equal(90, ProjectGenerator.DeadlineFor("motion", null, "lesson"));
+    }
+
+    /// <summary>
     /// anthropic_s_1_2 (2026-10-30): every figure right, and a net loss that was mostly a fair-value change captioned as
     /// compute spending. Every report is told to show both losses, give no cause of its own and no adjective; an S-1 asks
     /// for the operating line too.

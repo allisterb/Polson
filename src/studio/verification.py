@@ -110,7 +110,8 @@ def _summary(checks: list[dict[str, Any]], reads: list[dict[str, Any]], events: 
         misread = sum(1 for s in strays if s["verdict"] == "misread")
         unsettled = sum(1 for s in strays if s["verdict"] not in ("real", "misread"))
         lines.append(f"- **Read-backs:** {len(reads)} of {len(pieces)} piece{'s' if len(pieces) != 1 else ''}, the latest of each below. "
-                     f"Strays (text the reader reported that the piece does not set): {real} real, {misread} ruled a "
+                     f"Strays (text the reader reported that the piece does not set, or on a still a line it did not "
+                     f"read): {real} real, {misread} ruled a "
                      f"misreading, {unsettled} never settled.")
     stamp = _times(events)
     if stamp:
@@ -185,7 +186,11 @@ def _read_backs(reads: list[dict[str, Any]], events: list[dict[str, Any]]) -> li
         for s in strays:
             verdict = verdicts.get((piece, s.get("n")), s.get("verdict"))
             at = f" at {s['at']} s" if s.get("at") is not None else ""
-            lines.append(f"- **Stray {s.get('n')}**{at} ({s.get('kind') or 'unlisted'}): read as “{_md(_oneline(s.get('read')))}”")
+            if s.get("kind") == "not read":     # a still's line the reader missed (`Verify.image`), waiting like a stray
+                lines.append(f"- **Stray {s.get('n')}** (not read): “{_md(_oneline(s.get('near')))}” was set and not read"
+                             + (f"; closest reading “{_md(_oneline(s.get('read')))}”" if s.get("read") else ""))
+            else:
+                lines.append(f"- **Stray {s.get('n')}**{at} ({s.get('kind') or 'unlisted'}): read as “{_md(_oneline(s.get('read')))}”")
             frame = s.get("frame")
             if frame:
                 owner = frames.get(frame)

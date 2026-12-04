@@ -250,9 +250,83 @@ public class DocumentProcessorTests : TestsRuntime, IDisposable
         Assert.True(answer.Success, answer.Error);
         Assert.False(answer.Provenance!.FromCache);
     }
+
+    /// <summary>
+    /// A script that waits on a read another started records what it was given: lessonphone1 (2026-12-02) used an answer
+    /// in scripts/0006.js that its record never mentioned, because the read's own record went to the script that began it.
+    /// </summary>
+    [Fact]
+    public async Task AScriptThatJoinsAnotherScriptsReadRecordsIt()
+    {
+        var budget = new DocumentBudget(5);
+        var gate = new TaskCompletionSource();
+        var processor = new SlowProcessor(budget, root, new DocumentCache(Path.Combine(root, "cache")), gate.Task) { WaitSeconds = 2 };
+        File.WriteAllText(Path.Combine(root, "a.txt"), "hello");
+
+        using (RequisitionScope.Begin())
+        {
+            processor.WaitSeconds = 0.1;
+            Assert.Equal("Pending", (await processor.Ask("a.txt", "what does it say")).FailureName);
+            processor.WaitSeconds = 2;
+        }
+
+        using var joining = RequisitionScope.Begin();
+        var asked = processor.Ask("a.txt", "what does it say");
+        await Task.Delay(50);
+        gate.SetResult();
+        var answer = await asked;
+
+        Assert.True(answer.Success, answer.Error);
+        var record = Assert.Single(joining.Records);
+        Assert.True(record.Success);
+        Assert.True(record.FromCache);          // spent by the script that started it
+        Assert.Equal(1, budget.Spent);
+        Assert.Equal(1, processor.Calls);
+    }
     #endregion
 
     #region Cache Tests
+    /// <summary>
+    /// A schema'd reply that is not JSON is no answer and is not kept, so asking again reads again; one already kept is not served.
+    /// </summary>
+    /// <remarks>
+    /// lessonphone1 (2026-12-02): Nemotron answered <c>{ "answer": </c> and 29,000 characters of blank lines. It came back as
+    /// success with an answer of null, and the cache served the same to every later script asking that question.
+    /// </remarks>
+    [Fact]
+    public async Task ASchemadReplyThatIsNotJsonIsNoAnswerAndIsNotKept()
+    {
+        const string Schema = """{"type":"object","properties":{"word":{"type":"string"}}}""";
+        var cache = new DocumentCache(Path.Combine(root, "cache"));
+        var processor = new FakeProcessor(new DocumentBudget(5), root, cache)
+            { Reply = n => n == 1 ? "{\n  \"answer\": " + new string('\n', 200) : """{"word":"hello"}""" };
+        File.WriteAllText(Path.Combine(root, "a.txt"), "hello");
+        var options = new DocumentOptions { Schema = Schema };
+
+        var blank = await processor.Ask("a.txt", "what does it say", options);
+        var again = await processor.Ask("a.txt", "what does it say", options);
+
+        Assert.False(blank.Success);
+        Assert.Equal("NoAnswer", blank.FailureName);
+        Assert.Contains("did not follow the schema", blank.Error);
+        Assert.Contains("asking again reads again", blank.Remedy);
+        Assert.True(again.Success, again.Error);
+        Assert.False(again.Provenance!.FromCache);
+        Assert.Equal(2, processor.Calls);
+
+        // An entry kept before this fix, under the same key.
+        var hash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData("hello"u8))[..16];
+        var key = DocumentCache.KeyOf(hash, "what is it\nschema:" + Schema + "\nimages:on", "fake-model", "text/plain");
+        await cache.Put(key, new CachedAnswer { Text = "{ \"answer\": \n\n\n", Model = "fake-model", ReadUtc = DateTime.UtcNow });
+
+        var kept = await processor.Ask("a.txt", "what is it", options);
+
+        Assert.True(kept.Success, kept.Error);
+        Assert.False(kept.Provenance!.FromCache);
+        Assert.Equal("hello", ((System.Collections.Generic.IDictionary<string, object?>)kept.Answer!)["word"]);
+        Assert.Equal(3, processor.Calls);
+    }
+
     /// <summary>
     /// The same question of the same document costs once.
     /// </summary>
@@ -736,8 +810,13 @@ public class DocumentProcessorTests : TestsRuntime, IDisposable
             Calls += 1;
             Schemas.Add(schema);
             Pages.Add(pages);
-            return Task.FromResult(new Generation($"answer to '{query}'", 100, null));
+            var text = Reply?.Invoke(Calls) ?? (schema is null ? $"answer to '{query}'"
+                : System.Text.Json.JsonSerializer.Serialize(new { word = $"answer to '{query}'" }));
+            return Task.FromResult(new Generation(text, 100, Reply is null ? null : "length"));
         }
+
+        /// <summary>The service's reply to the nth call, in place of the default.</summary>
+        public Func<int, string>? Reply { get; init; }
     }
     #endregion
 }

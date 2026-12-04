@@ -83,6 +83,15 @@ public class ScriptInspectorTests : TestsRuntime, IDisposable
             Names(outline));
     }
 
+    /// <summary>Top-level await and return are read as the engine runs them: lessonphone1 (2026-12-02) could not outline its artwork.js.</summary>
+    [Fact]
+    public void TestAScriptThatAwaitsIsOutlined()
+    {
+        Write("artwork.js", "const read = await Documents.ask('documents/a.pdf', 'what');\nif (!read.success) return;\nfunction draw() { return 1; }\n");
+
+        Assert.Equal(["read", "draw"], Names(Tools().InspectScript("artwork.js")));
+    }
+
     [Fact]
     public void TestTheOutlineSaysWhatKindEachDeclarationIs()
     {

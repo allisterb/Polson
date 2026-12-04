@@ -670,7 +670,7 @@ class StarterTests(unittest.TestCase):
         first, when selecting the lone type would have turned every film trailer into an ad; the mark stays, so a
         trailer stays untyped however many types it gains or loses."""
         body = TestClient(_app()).get("/new").text
-        self.assertIn('value="motion" data-types="pitch,product,promo,report,report.10k,report.s1" data-untyped="1"', body)
+        self.assertIn('value="motion" data-types="lesson,pitch,product,promo,report,report.10k,report.s1" data-untyped="1"', body)
         self.assertNotIn('value="poster" data-types="film,product" data-untyped', body)
 
     def test_switching_workflow_cannot_leave_an_unoffered_type_selected(self):
@@ -1252,6 +1252,12 @@ class CommissionTests(unittest.IsolatedAsyncioTestCase):
                 await intake.commission(None, "lighthouse", "drawing", "A lighthouse.", "review")
         self.assertEqual(caught.exception.status, 429)
         create.assert_not_called()
+
+    def test_a_lessons_language_takes_the_lesson_allowance(self):
+        """`lesson.swiss` is a lesson in the swiss language: its deadline is the lesson family's, not the workflow's."""
+        self.assertEqual(intake.usual_deadline("vector_infographic", "lesson.swiss", "A slide."), 40)
+        self.assertEqual(intake.usual_deadline("vector_infographic", "swiss", "A chart."), 30)
+        self.assertEqual(intake.usual_deadline("motion", "lesson", "A lesson."), 90)
 
     def test_the_commissioner_offers_what_the_form_offers(self):
         commissioner = intake.Commissioner(None)

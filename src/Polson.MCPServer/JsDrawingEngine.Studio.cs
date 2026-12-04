@@ -87,7 +87,7 @@ public partial class JsDrawingEngine
         // A finished film against what it set and where that came from; its verdicts are recorded for the studio.
         var verifyEvents = Events;
         engine.SetValue("Verify", new VerifyToolkit(Video, ProjectRoot, session,
-            (type, fields) => verifyEvents?.Append(type, session?.Stage, executionId, fields), Facts));
+            (type, fields) => verifyEvents?.Append(type, session?.Stage, executionId, fields), Facts, executionId));
 
         // Sourced research, read-only. Commissioning is the Research MCP tool's job because a run
         // takes far longer than ScriptTimeoutSeconds allows; by the time a script sees a task the

@@ -78,6 +78,17 @@ class DocumentTests(unittest.TestCase):
         self.assertIn("Ruled: **misread** — no reason given", doc)
         self.assertIn("1 ruled a misreading, 0 never settled", doc)
 
+    def test_a_line_a_still_did_not_read_is_named_by_the_line_set(self):
+        """A missed line on a still waits like a stray (`Verify.image`, kind 'not read'): it is told by the line, not by an
+        empty reading."""
+        stray = {"n": 2, "read": "", "frame": "artifacts/verify/final_a4-stray-2.png", "near": "STEP 2: IDENTIFY C′",
+                 "kind": "not read", "verdict": "real"}
+        doc = verification.document([{"type": "image.verify", "image": "artifacts/verify/final_a4.png",
+                                      "ts": "2026-10-27T21:43:20.000Z", "counts": {}, "items": [], "strays": [stray]}])
+        self.assertIn("- **Stray 2** (not read): “STEP 2: IDENTIFY C′” was set and not read", doc)
+        self.assertNotIn("read as “”", doc)
+        self.assertIn("1 real", doc)
+
     def test_a_frame_another_films_check_overwrote_is_said_to_be(self):
         """`Verify.stray` frames are reused across films, so the file can show another film's stray."""
         stray = {"n": 1, "read": "x", "at": 11, "frame": "artifacts/verify/stray-1.png", "kind": "never set"}

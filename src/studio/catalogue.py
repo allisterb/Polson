@@ -230,6 +230,8 @@ class Card:
     brief: str = ""
     #: The sizes and formats offered, when not the kind's: a store sign is an image whose sizes are screens, with no print.
     sizes: tuple[Size, ...] = ()
+    #: How many of the sizes start ticked, from the first: a lesson graphic is a screen version and a print version.
+    ticked_sizes: int = 1
     formats: tuple[Format, ...] = ()
     #: A logo slot and an images slot beside the general files, each named in the brief by its role, so the agent knows
     #: which file is the logo and that every image is to appear (`Stage.place` places them; a final render names any
@@ -239,6 +241,10 @@ class Card:
     @property
     def size_presets(self) -> tuple[Size, ...]:
         return self.sizes or SIZES[self.kind]
+
+    @property
+    def default_sizes(self) -> list[str]:
+        return [s.key for s in self.size_presets[:self.ticked_sizes]]
 
     @property
     def format_options(self) -> tuple[Format, ...]:
@@ -354,6 +360,40 @@ STORE: tuple[Extra, ...] = (
     Extra("goal", "It should", tuple(SIGN_GOALS), "Draw people in"),
     Extra("feel", "How it should feel", placeholder="A few words: calm and upmarket, playful, bold"))
 
+#: What a lesson asks for, shared by the lesson video and the lesson graphic: the teacher's material (the PDF the card
+#: needs) is the source, and these say what it is for. The type files (`type.lesson.md`, in `motion` and
+#: `vector_infographic`) say what each choice changes and treat a brief without the line as its default.
+LESSON: tuple[Extra, ...] = (
+    Extra("lesson", "Lesson", placeholder="Its title or topic, as the syllabus names it", subject=True),
+    Extra("learners", "Who is learning", placeholder="Their year or level, and what they already know", long=True,
+          rows=2),
+    Extra("questions", "Questions to answer",
+          placeholder="One a line, up to five: what the class should be able to answer afterwards. Leave it blank and "
+                      "the studio proposes them from the material.",
+          long=True),
+    Extra("answers", "The answers", ("Give the answers", "Leave them for the class"), "Give the answers",
+          placeholder="Give the answers: each question answered. Leave them for the class: built up to, then left for "
+                      "discussion, with the answers in the teacher's notes.",
+          about=True),
+    Extra("beyond", "Beyond the material", ("Only the material", "Examples of our own, marked"), "Only the material",
+          placeholder="Only the material: every example is the material's. Examples of our own: new worked examples of "
+                      "what it teaches, labelled as ours.",
+          about=True),
+    Extra("shown_on", "Shown on", ("Small room: 2 m screen, back row 6 m", "Classroom: 2.5 m screen, back row 8 m",
+                                   "Lecture hall: 4 m screen, back row 15 m", "Up close: a laptop, tablet or handout"),
+          "Classroom: 2.5 m screen, back row 8 m"))
+
+#: The extras whose lines are questions, numbered in the brief so the agent and the teacher can refer to each by number.
+NUMBERED = frozenset({"Their questions", "Questions to answer"})
+
+#: A lesson graphic's sizes: phone screens, the two handout papers at 300 dpi, and the projected slide. Students read it on
+#: a phone far more often than on paper, and a 2550-pixel page shrunk to a phone's width sets its body text at a few
+#: pixels, so the phone version is its own: a cover and one screen per question, each 1080 × 1920 (`type.lesson.md`).
+#: The print version stays a vector PDF, so its resolution adds nothing to what a student downloads. A wall poster is
+#: the A4 file printed larger: A2 at 150 dpi is the same 2480 × 3508 pixels.
+LESSON_SIZES: tuple[Size, ...] = (Size("Phone screens", 1080, 1920), Size("A4 handout", 2480, 3508),
+                                  Size("Letter handout", 2550, 3300), Size("Projector", 1920, 1080))
+
 #: A mall's screens: a freestanding display is portrait, a wall screen often landscape; HD or 4K.
 SIGNAGE_SIZES: tuple[Size, ...] = (Size("Portrait screen", 1080, 1920), Size("Portrait 4K", 2160, 3840),
                                    Size("Landscape screen", 1920, 1080), Size("Landscape 4K", 3840, 2160))
@@ -459,6 +499,34 @@ CARDS: tuple[Card, ...] = (
                  NARRATION),
          brief="A motion graphic explanation of the theorem or concept for the viewer: the idea built step by step, "
                "with a worked example, every formula and claim checked."),
+    # **For teachers**: a film for a class from the teacher's own material, answering the questions the class should be
+    # able to answer. The motion workflow's `lesson` type: the material read and every line confirmed against it, in its
+    # terms; the answers given, or left for discussion with a pause card and the answer key in `teacher_notes.md`.
+    # Audiences are language versions: a bilingual class, or one lesson for two schools.
+    Card("lesson-video", "Lesson video", "video", "Video · 2 minutes from your material, your class's questions answered",
+         (Route("motion", "Narrated lesson film"),),
+         extras=(*LESSON,
+                 Extra("look", "Look", ("Our own design", "Match the material's look"), "Our own design",
+                       placeholder="Our own design: a look made for the film. Match the material's look: its colours and "
+                                   "type.",
+                       about=True),
+                 Extra("duration", "Duration", ("60 seconds", "90 seconds", "2 minutes", "3 minutes"), "2 minutes"),
+                 NARRATION),
+         audiences=True, audiences_optional=True, types=("lesson",), needs=".pdf",
+         brief="A narrated lesson film for the class, made from the attached material: it builds the answer to each "
+               "question step by step, in the material's own terms, and says nothing the material does not."),
+    # The same lesson as a still: the `vector_infographic` workflow's `lesson` family, one kind per design language
+    # (`lesson.swiss` is a lesson in the swiss language; `lesson` alone, the studio's choice). A projected slide, a
+    # handout, a worksheet when the answers are left for the class.
+    Card("lesson-graphic", "Lesson graphic", "document", "Document · a slide or handout from your material",
+         (Route("vector_infographic", "Vector, every line checked", "Delivered as SVG, PNG and a print PDF"),),
+         extras=LESSON, sizes=LESSON_SIZES, ticked_sizes=2,
+         types=("lesson", "lesson.blueprint", "lesson.brutalist", "lesson.editorial", "lesson.specimen", "lesson.swiss"),
+         type_labels={"lesson": "Studio's choice", "lesson.blueprint": "Blueprint", "lesson.brutalist": "Brutalist",
+                      "lesson.editorial": "Editorial", "lesson.specimen": "Specimen", "lesson.swiss": "Swiss"},
+         audiences=True, audiences_optional=True, needs=".pdf",
+         brief="A lesson graphic for the class, made from the attached material: one panel per question, each building "
+               "its answer from the material's own steps and terms, and saying nothing the material does not."),
     # The `poster` workflow's two types as two cards, as the video cards split `motion`: one card with a "Kind" inside hid
     # the film poster behind a choice a visitor had to open the card to see. `poster` was the one card before 2026-10-29;
     # a request recorded under it is placed by its type (`card_for`).
@@ -491,6 +559,8 @@ CARDS: tuple[Card, ...] = (
           Route("infographic", "Raster", "Delivered as an image")),
          image="infographic.webp", alt="A blueprint infographic of a lunar descent",
          type_labels={t: t.capitalize() for t in projects.WORKFLOWS["infographic"]},
+         # The five languages only: the vector workflow's `lesson` kinds are the lesson graphic's card.
+         types=projects.WORKFLOWS["infographic"],
          audiences=True, audiences_optional=True),
     Card("logo", "Logo and identity", "image", "Image · a mark and its sheet",
          (Route("logo", "Mark and brand sheet"),),
@@ -564,7 +634,7 @@ BY_SLUG: dict[str, Card] = {c.slug: c for c in CARDS}
 
 #: The home page's cards, in this order, three to a row: the workflows a visitor can start, the entries' first.
 HOME = ("film-trailer", "product-ad", "report-explainer", "startup-pitch", "motion-pitch", "maths-explainer",
-        "product-poster", "store-sign", "film-poster", "infographic", "logo")
+        "lesson-video", "lesson-graphic", "infographic", "product-poster", "store-sign", "film-poster", "logo")
 
 #: Cards by a former slug, for a link made before the change. A *request* recorded under one is placed by its workflow
 #: and type instead (`card_for`), since `poster` covered both of the cards that replaced it.
@@ -657,7 +727,7 @@ class Commission:
                                                      if f.ext == ".webp" and self.card.kind == "video" and self.narrated
                                                      else "") for f in self.formats)]
         for label, value in self.extras:
-            asked = [q.strip() for q in re.split(r"[;\n]", value) if q.strip()] if label == "Their questions" else []
+            asked = [q.strip() for q in re.split(r"[;\n]", value) if q.strip()] if label in NUMBERED else []
             lines += [f"- {label}:"] + [f"  {i}. {q}" for i, q in enumerate(asked, 1)] if asked else [f"- {label}: {' '.join(value.split())}"]
         # The engine reads these two lines back (`DrawingMcpTools.SuppliedPictures`) to name a supplied picture a
         # deliverable never placed, so their wording is a contract: file names only, comma-separated.

@@ -5,7 +5,7 @@
 {#- This page is a new request: the header's "New request" sat just above "Start in the studio". -#}
 {% block new_request %}{% endblock %}
 {% block body %}
-{%- set chosen_sizes = form.sizes if form.sizes is defined and form.sizes else [sizes[0].key] -%}
+{%- set chosen_sizes = form.sizes if form.sizes is defined and form.sizes else card.default_sizes -%}
 {%- set chosen_formats = form.formats if form.formats is defined and form.formats else [formats[0].ext] -%}
 {%- set extras_in = form.extras if form.extras is defined else {} -%}
 <main class="fr-page fr-wide">

@@ -124,11 +124,13 @@ public class DocumentInteropTests : TestsRuntime, IDisposable
         var result = await Run("""
             const bad = await Documents.ask('notes.txt', 'What was revenue?', { pages: 'three to five' });
             const good = await Documents.ask('notes.txt', 'What was revenue?', { pages: '1' });
-            log(bad.failureName + '|' + good.success);
+            const listed = await Documents.ask('notes.txt', 'What is revenue?', { pages: [1] });
+            const numbered = await Documents.ask('notes.txt', 'Revenue?', { pages: 1 });
+            log(bad.failureName + '|' + good.success + '|' + listed.success + '|' + numbered.success);
             """);
 
         Assert.True(result.Success, result.Error);
-        Assert.Equal("InvalidRequest|true", Logged(result));
+        Assert.Equal("InvalidRequest|true|true|true", Logged(result));
     }
 
     /// <summary>

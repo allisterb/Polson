@@ -42,7 +42,11 @@ WORKFLOWS: dict[str, tuple[str, ...]] = {
     # `type.*.md` files. It was absent here for as long as the template existed, so the studio's own
     # form could not start the workflow this project develops most — and the drift test below has
     # been red that whole time, which is the test doing its job and nobody reading it.
-    "vector_infographic": ("blueprint", "brutalist", "editorial", "specimen", "swiss"),
+    # Plus `lesson`, a graphic for a class from a teacher's material, whose kinds are the five languages (`lesson.swiss`
+    # is a lesson in the swiss language; `ProjectGenerator.LookText`). The lesson graphic's card offers those; the
+    # infographic card the five.
+    "vector_infographic": ("blueprint", "brutalist", "editorial", "lesson", "lesson.blueprint", "lesson.brutalist",
+                           "lesson.editorial", "lesson.specimen", "lesson.swiss", "specimen", "swiss"),
     "drawing": ("review", "seed"),
     "comic": ("review", "seed"),
     "painting": (),
@@ -71,8 +75,9 @@ WORKFLOWS: dict[str, tuple[str, ...]] = {
     # `report` an explainer that answers an audience's questions from a document the director attached, and `pitch` a
     # startup's case told to investors from its own deck.
     # `report.10k` and `report.s1` are reports on a Form 10-K and a Form S-1: the report type with its readers' questions
-    # for that filing added. `promo` is a pitch for any subject, from the director's brief and material.
-    "motion": ("pitch", "product", "promo", "report", "report.10k", "report.s1"),
+    # for that filing added. `promo` is a pitch for any subject, from the director's brief and material. `lesson` is a
+    # film for a class from a teacher's material, answering the class's questions in the material's terms.
+    "motion": ("lesson", "pitch", "product", "promo", "report", "report.10k", "report.s1"),
     # A theorem or concept explained in an animated film, every formula checked before it is drawn. No types.
     "math_explainer": (),
     "harness": ("image", "infographic", "logo"),

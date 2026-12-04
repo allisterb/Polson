@@ -54,7 +54,7 @@ and Arabic (2026-10-29), which has rules of its own — see its point below.
     `Stage.check('every Arabic line was looked at in its frame', …, 'N lines, M faults')`. With the translation back,
     each Arabic line is checked for its meaning and for its letters.
   - **With Nemotron reading**, the read-back marks every Arabic line `unchecked`, and each Arabic reading is a stray of
-    kind `'unreadable script'` (Hindi too). Answer `Verify.stray(n, 'misread')` only when the frame shows the line as
+    kind `'unreadable script'` (Hindi too). Answer `Verify.stray(n, 'misread', 'what it shows')` only when the frame shows the line as
     set — `'real'` when it does not.
   - **Say so where the client reads**: `direction.md` and `questions.md` state how the Arabic was checked — read back,
     or with Nemotron by translation back and by eye — and that no one has listened to the voice's Arabic.

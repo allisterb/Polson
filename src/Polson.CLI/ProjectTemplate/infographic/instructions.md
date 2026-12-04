@@ -372,7 +372,9 @@ return canvas;                       // a script that awaits must return what it
 ```
 
 Run it as the final render: `ExecuteScript(scriptFile: 'artwork.js', args: '{"verify":true}', outFile:
-'artifacts/final.webp')`. **The check records its own verdict**, as a judged check named
+'artifacts/final.webp')`. **The switch is for drafts, and only a run with it on writes a `final`**: the
+server records every final it writes as read back or not, and one written by a script that read no
+still of its size fails, on the run page, whatever else passed. **The check records its own verdict**, as a judged check named
 `Read-back of …`, after the reading and again after each stray you settle. Never write that verdict
 yourself, under that name or any other: `Stage.check` refuses the name. A run has already dropped its
 `Verify.image` call and recorded the claim as passed, over a check that had failed. Running an

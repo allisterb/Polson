@@ -282,6 +282,62 @@ class CatalogueTests(unittest.TestCase):
             for value in catalogue.FROM_DECK.options:
                 self.assertIn(value, text, f"{name} does not say what {value!r} does")
 
+    def test_a_lesson_video_is_the_motion_lesson_type_with_its_questions_numbered(self):
+        """The teacher's questions reach the brief numbered, as a report's do, and every choice is written with its default."""
+        c = catalogue.parse("lesson-video", "Photosynthesis", "0", "", ["1920x1080"], "", [".mp4"],
+                            {"lesson": "Photosynthesis", "learners": "Year 8, who know what a cell is",
+                             "questions": "What do plants need to make food?\nWhere does it happen?"},
+                            "A lesson film.", [], [])
+        self.assertEqual((c.workflow, c.kind), ("motion", "lesson"))
+        text = c.brief_text(["chapter4.pdf"])
+        for line in ("- Lesson: Photosynthesis", "- Who is learning: Year 8, who know what a cell is",
+                     "- Questions to answer:\n  1. What do plants need to make food?\n  2. Where does it happen?",
+                     "- The answers: Give the answers", "- Beyond the material: Only the material",
+                     "- Shown on: Classroom: 2.5 m screen, back row 8 m", "- Look: Our own design",
+                     "- Duration: 2 minutes", "- Narration: Enabled", "- Files supplied, in documents/: chapter4.pdf"):
+            self.assertIn(line, text)
+        with self.assertRaisesRegex(StudioError, "attach the PDF"):
+            catalogue.BY_SLUG["lesson-video"].check_files(["notes.txt"])
+        with self.assertRaisesRegex(StudioError, "Give the lesson"):
+            catalogue.parse("lesson-video", "X", "0", "", ["1920x1080"], "", [".mp4"], {}, "A lesson.", [], [])
+
+    def test_a_lesson_graphic_starts_with_a_screen_version_and_a_print_version_ticked(self):
+        """Students read a lesson on a phone far more than on paper: phone screens and an A4 handout start ticked, and
+        every other card still starts with its first size alone."""
+        lesson = catalogue.BY_SLUG["lesson-graphic"]
+        self.assertEqual(lesson.default_sizes, ["1080x1920", "2480x3508"])
+        self.assertEqual(catalogue.BY_SLUG["infographic"].default_sizes, [catalogue.BY_SLUG["infographic"].size_presets[0].key])
+        made = catalogue.parse("lesson-graphic", "Sets", "0", "", lesson.default_sizes, "", [".png", ".pdf"],
+                               {"lesson": "Set notation"}, "A handout.", [], [])
+        self.assertIn("- Sizes: Phone screens 1080 × 1920 px; A4 handout 2480 × 3508 px", made.brief_text(["sets.pdf"]))
+
+    def test_a_lesson_graphic_offers_the_lesson_kinds_and_the_infographic_does_not(self):
+        """One workflow, two cards: the infographic keeps the five languages, the lesson graphic takes the lesson kinds."""
+        lesson, infographic = catalogue.BY_SLUG["lesson-graphic"], catalogue.BY_SLUG["infographic"]
+        offered = [t for t, _ in catalogue.types_for(lesson, "vector_infographic")]
+        self.assertEqual(offered, ["lesson", "lesson.blueprint", "lesson.brutalist", "lesson.editorial",
+                                   "lesson.specimen", "lesson.swiss"])
+        self.assertEqual(lesson.default_type, "lesson")
+        self.assertFalse(any(t.startswith("lesson") for t, _ in catalogue.types_for(infographic, "vector_infographic")))
+        made = catalogue.parse("lesson-graphic", "Cells", "0", "lesson.swiss", ["1920x1080", "2480x3508"], "",
+                               [".svg", ".pdf"], {"lesson": "The cell", "answers": "Leave them for the class"},
+                               "A handout.", [], [])
+        self.assertEqual((made.workflow, made.kind), ("vector_infographic", "lesson.swiss"))
+        self.assertIn("- The answers: Leave them for the class", made.brief_text(["cells.pdf"]))
+        plain = catalogue.parse("lesson-graphic", "Cells", "0", "", ["1920x1080"], "", [".svg"], {"lesson": "The cell"},
+                                "A slide.", [], [])
+        self.assertEqual(plain.kind, "lesson")
+        self.assertEqual(catalogue.card_for("vector_infographic", "lesson.swiss").slug, "lesson-graphic")
+        self.assertEqual(catalogue.card_for("vector_infographic", "swiss").slug, "infographic")
+        self.assertEqual(catalogue.card_for("motion", "lesson").slug, "lesson-video")
+        # Both type files say what each of the card's choices does.
+        templates = Path(__file__).resolve().parents[1] / "Polson.CLI" / "ProjectTemplate"
+        for path in (templates / "motion" / "type.lesson.md", templates / "vector_infographic" / "type.lesson.md"):
+            text = path.read_text(encoding="utf-8")
+            for extra in catalogue.LESSON[3:5]:
+                for value in extra.options:
+                    self.assertIn(value, text, f"{path.parent.name}/{path.name} does not say what {value!r} does")
+
     def test_a_report_explainer_needs_its_pdf(self):
         card = catalogue.BY_SLUG["report-explainer"]
         with self.assertRaisesRegex(StudioError, "attach the PDF"):
@@ -307,7 +363,8 @@ class CatalogueTests(unittest.TestCase):
                     "product-poster": "product", "product-ad": "product", "maths-explainer": "topic",
                     "logo": "name", "book-cover": "book_title", "store-sign": "store",
                     "film-poster-qloo": "film", "film-trailer-qloo": "film", "product-poster-qloo": "product",
-                    "product-ad-qloo": "product", "motion-pitch": "subject"}
+                    "product-ad-qloo": "product", "motion-pitch": "subject", "lesson-video": "lesson",
+                    "lesson-graphic": "lesson"}
         self.assertEqual({c.slug: x.key for c in catalogue.CARDS for x in c.extras if x.subject}, subjects)
         for slug, key in subjects.items():
             card = catalogue.BY_SLUG[slug]

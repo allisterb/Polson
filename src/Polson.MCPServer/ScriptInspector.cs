@@ -142,7 +142,9 @@ internal static class ScriptInspector
     {
         try
         {
-            return new Parser().ParseScript(source);
+            // As the engine runs it: a script that awaits is wrapped in an async function, so top-level await and return are
+            // legal there. lessonphone1 (2026-12-02) could not outline its own artwork.js, which opens with one.
+            return new Parser(new ParserOptions { AllowAwaitOutsideFunction = true, AllowReturnOutsideFunction = true }).ParseScript(source);
         }
         catch (ParseErrorException ex)
         {

@@ -407,12 +407,15 @@ drew must be a drawn element.
 scale with the rest of the page, so a piece drifts toward the wrapped bitmap one justified exception
 at a time. Keep the count low and deliberate, and be able to say what each one is.
 
-**Check it before you call the piece done**, and record the counts:
+**Check it before you call the piece done**, and record the counts. The test is what a wrapped bitmap
+lacks: type set as type, and drawn marks that outnumber the pictures. It is not a minimum count, because
+a page of mostly words (a phone screen of one question) is real vector with few shapes on it:
 
 ```js
 const xml = paper.toString();
 const n = t => (xml.match(new RegExp('<' + t + '[ />]', 'g')) || []).length;
-Stage.check('the SVG is geometry, not a wrapped bitmap', n('text') > 5 && n('rect') + n('path') + n('circle') > 10,
+const drawn = n('text') + n('rect') + n('path') + n('circle') + n('line') + n('polygon') + n('ellipse');
+Stage.check('the SVG is geometry, not a wrapped bitmap', n('text') > 0 && drawn > 2 * n('image'),
     `text ${n('text')}, rect ${n('rect')}, path ${n('path')}, circle ${n('circle')}, image ${n('image')}`);
 Stage.check('every raster island is accounted for', n('image') <= 4, `${n('image')} <image> elements`);
 ```
@@ -879,13 +882,15 @@ return paper;                        // a script that awaits must return what it
 ```
 
 Run it on the last render: `ExecuteScript(scriptFile: 'artwork.js', args: '{"verify":true}', outFile:
-'artifacts/final.webp', outSvg: 'artifacts/final.svg')`. **The check records its own verdict**, as
+'artifacts/final.webp', outSvg: 'artifacts/final.svg')`. **The switch is for drafts, and only a run with it on writes a
+`final`**: the server records every final it writes as read back or not, and one written by a script that read no
+still of its size fails, on the run page, whatever else passed. **The check records its own verdict**, as
 a judged check named `Read-back of …`. Never write it yourself; `Stage.check` refuses the name. An
 unsourced figure comes off the page until it has a source; `detail` names the figure, and a derived
 one goes in `computed`. A missed text is a legibility fault until you show otherwise; `closest` shows
 what the reader made of it. **A stray is a reading of text you never drew: look at its crop (`frame`,
 via `return Skia.Image.load(frame)`) before you settle it** with `Verify.stray(n, 'misread' | 'real',
-note)`, in a later script than the check, which refuses it otherwise. A read-back still failing at
+note)`, in a later script than the check, which refuses it otherwise, and at most ten a script. A read-back still failing at
 delivery is delivered failing, with the reason in a note: fix the piece, never the verdict. Report the result in `accuracy.md` under *Checked, and reconciled*,
 and put anything it missed or found real under *Not reconciled*.
 

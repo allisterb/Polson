@@ -624,9 +624,10 @@ set's own check from *More than one audience*:
     `unsettled` is stated as they state it, or the director sees it marked so.
   - **A missed text** is a reading-time or size fault until you show otherwise: look at its `seconds`.
   - **A stray** is a reading of text you never set. Look at the frame it saved, `artifacts/verify/<film>-stray-n.png`,
-    before you call it anything, then, in a later script, `Verify.stray(n, 'misread')` or `Verify.stray(n, 'real')`; with
-    several films, name the film, `Verify.stray('artifacts/final_b.mp4', n, 'misread')`, since the unnamed form settles the latest check only. A real one is a
-    fault: fix it, encode again, and read back again.
+    before you call it anything, then, in a later script, `Verify.stray(n, 'misread', 'what the frame shows')` or
+    `Verify.stray(n, 'real')`; with several films, name the film, `Verify.stray('artifacts/final_b.mp4', n, 'misread', '…')`,
+    since the unnamed form settles the latest check only. A misreading needs its note, and a script settles at most ten:
+    look at a few frames, settle those, go on. A real one is a fault: fix it, encode again, and read back again.
 
   The studio's Verification view shows this check to the people judging the film: every word and number on screen,
   where it came from, and whether a viewer read it. One film's check a script; with several films, one call per film.

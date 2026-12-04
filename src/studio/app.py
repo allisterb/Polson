@@ -334,6 +334,9 @@ DELIVERABLES: tuple[tuple[str, str, str], ...] = (
     # The poster workflow's: every visual choice and the evidence it rests on, Qloo or research. Second,
     # because it is what a judge of a taste-grounded poster reads straight after the brief.
     ("direction.md", "Direction", "why it looks like this: every choice and the evidence behind it"),
+    # A lesson's companion for the teacher (`type.lesson.md`, motion and vector_infographic): the answer key with pages,
+    # each question's start time, and what to check. Beside the direction, since it is the other document a teacher reads.
+    ("teacher_notes.md", "Teacher's notes", "each question's answer from the material with its page, where to pause, and what to check"),
     ("artwork.js", "Drawing script", "the drawing itself, as code"),
     ("motion.js", "Film script", "the film itself, as code: every layer and key"),
     # The poster workflow's script, named in its instructions since its kit of parts went in (Manual 30 §3).

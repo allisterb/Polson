@@ -238,7 +238,8 @@ public class NemotronDocumentProcessor : DocumentProcessor
         {
             var reply = JsonNode.Parse(text)!;
             var node = reply["answer"];
-            answer = schema is null ? node?.GetValue<string>() ?? "" : node?.ToJsonString() ?? "";
+            answer = schema is null ? node?.GetValue<string>() ?? ""
+                : node?.ToJsonString() ?? throw new InvalidOperationException("the reply carried no answer.");
             foreach (var item in reply["evidence"]?.AsArray() ?? [])
             {
                 var page = item?["page"]?.GetValue<int>() ?? 0;
@@ -253,7 +254,11 @@ public class NemotronDocumentProcessor : DocumentProcessor
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
         {
-            // Not the shape asked for: the text is still an answer, and it rests on nothing the engine could check.
+            // Asked for a shape and not given it: a failure, so Gemini is asked instead. lessonphone1 (2026-12-02) got
+            // `{ "answer": ` and 29,000 characters of blank lines back, and it was served and cached as an answer of null.
+            if (schema is not null)
+                throw new InvalidOperationException($"the reply was not the JSON asked for ({text.Length} characters, finish {finish ?? "not given"}).");
+            // Prose asked for: the text is still an answer, and it rests on nothing the engine could check.
             answer = text;
         }
 

@@ -233,6 +233,35 @@ public class NemotronDocumentProcessorTests : TestsRuntime, IDisposable
         Assert.Empty(answer.Evidence);
     }
 
+    /// <summary>
+    /// Asked for a shape and given broken JSON, Nemotron has failed and Gemini answers. lessonphone1 (2026-12-02) got
+    /// <c>{ "answer": </c> and blank lines to its token limit, and it was served as an answer of null.
+    /// </summary>
+    [Fact]
+    public async Task TestASchemadReplyThatIsNotJsonGoesToGemini()
+    {
+        File.WriteAllText(Path.Combine(root, "documents", "notes.txt"), "Revenue was 215,938.");
+        var broken = new JsonObject
+        {
+            ["choices"] = new JsonArray(new JsonObject
+            {
+                ["message"] = new JsonObject { ["content"] = "{\n  \"answer\": " + new string('\n', 300) },
+                ["finish_reason"] = "length",
+            }),
+            ["usage"] = new JsonObject { ["total_tokens"] = 32000 },
+        }.ToJsonString();
+        using var reader = Make(new Handler(HttpStatusCode.OK, broken));
+
+        var answer = await reader.Ask("documents/notes.txt", "What was revenue?",
+            new DocumentOptions { Schema = """{"type":"object","properties":{"gemini":{"type":"string"}}}""" });
+
+        Assert.True(answer.Success, answer.Error);
+        Assert.NotNull(answer.Answer);
+        Assert.Equal(1, reader.InlineCalls);
+        Assert.Contains("not the JSON asked for", answer.Provenance!.Fallback);
+        Assert.Contains("length", answer.Provenance.Fallback);
+    }
+
     [Fact]
     public async Task TestWithNoGeminiToFallBackOnTheNemotronFailureIsTheAnswer()
     {
@@ -587,7 +616,7 @@ public class NemotronDocumentProcessorTests : TestsRuntime, IDisposable
         {
             InlineCalls += 1;
             LastInline = (mime, System.Text.Encoding.UTF8.GetString(bytes));
-            return Task.FromResult(new Generation("gemini answer", 50, "STOP") { Model = model });
+            return Task.FromResult(new Generation(schema is null ? "gemini answer" : """{"gemini":"answer"}""", 50, "STOP") { Model = model });
         }
     }
 

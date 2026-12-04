@@ -315,7 +315,7 @@ Stage.check('the screen is never empty for more than a second', blank.passed,
   A separate model watches the encoded film and transcribes it, equations as LaTeX; each transcription is held against
   what the composition set, through the same parser. **A missed equation** was on screen too briefly or too small.
   **A stray** is a reading of something you never set: look at its frame before calling it, then `Verify.stray(n,
-  'misread' | 'real')` in a later script. **The derivation as read** checks the steps as the watcher read them: a
+  'misread', 'what the frame shows')` or `Verify.stray(n, 'real')` in a later script, at most ten a script. **The derivation as read** checks the steps as the watcher read them: a
   reading that breaks the chain is the film's to fix (hold it longer, set it larger), not the mathematics'.
 - **Each check records its own verdict.** Do not write one for it: `Stage.check` refuses the names `Read-back of`,
   `Derivation` and `Claim checked:`. Nor restate stage 5's checks here as `Stage.check(..., true, ...)`: they were

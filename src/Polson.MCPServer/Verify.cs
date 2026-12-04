@@ -54,8 +54,9 @@ public sealed partial class VerifyToolkit
     /// <param name="record">Records <c>film.verify</c> / <c>image.verify</c> and their strays for the studio's Verification view.</param>
     /// <param name="facts">Checks the <c>sources</c> option's stated facts on the web; null and they are recorded as unchecked.</param>
     public VerifyToolkit(VideoReader? video, string? projectRoot, SessionContext? session,
-        Action<string, IReadOnlyDictionary<string, object?>>? record = null, FactChecker? facts = null)
+        Action<string, IReadOnlyDictionary<string, object?>>? record = null, FactChecker? facts = null, string? execution = null)
     {
+        this.execution = execution;
         this.video = video;
         this.projectRoot = projectRoot;
         this.session = session;
@@ -221,9 +222,13 @@ public sealed partial class VerifyToolkit
 
         var answer = await video.Ask(imagePath, ImageQuestion, new DocumentOptions { Schema = ImageSchema, MimeType = "image/png" });
         if (!answer.Success)
-            return Failed(answer.FailureName, answer.Error, answer.FailureName == "Pending"
+        {
+            var pending = answer.FailureName == "Pending";
+            if (pending && execution is not null) session?.PendingStills.Add((execution, still.Width, still.Height));
+            return Failed(answer.FailureName, answer.Error, pending
                 ? "The reader is still reading; it finishes into the cache. Run the same script again, unchanged."
                 : answer.Remedy);
+        }
 
         // Compared as prepared (a LaTeX reading as its linear form), shown as read.
         var prepared = MathReading.Prepare([.. FilmReadBack.ParseReading(answer.Text).Select(r => r.Text)]);
@@ -273,10 +278,20 @@ public sealed partial class VerifyToolkit
             var error = Crop(pixels, near.Box, ProjectPath.Resolve(projectRoot, crop, "crop", "Write"));
             return new ReadBackStray(i + 1, Raw(s.Reading.Text)!, null, error is null ? crop : imagePath, error, s.Near, kind);
         }).ToList();
+        // A line the reader missed waits like a stray, with a crop of it: on a still nothing excuses a miss but the crop.
+        // lessonstd1 (2026-12-02) passed with its step title missed, painted over by its own mask; under half missed passed.
+        foreach (var (text, box) in items.Where(i => (string?)i["status"] == "missed" && !strays.Any(s => s.Near == (string?)i["text"]))
+                     .Select(i => ((string)i["text"]!, onCanvas.First(o => o.Text == (string)i["text"]!).On[0].Box)).ToArray())
+        {
+            var n = strays.Count + 1;
+            var crop = $"artifacts/verify/{name}-stray-{n}.png";
+            var error = Crop(pixels, box, ProjectPath.Resolve(projectRoot, crop, "crop", "Write"));
+            strays.Add(new ReadBackStray(n, Raw(seenOf[text].Closest) ?? "", null, error is null ? crop : imagePath, error, text, ReadBackStray.NotRead));
+        }
 
         await Attest(items, stated, t => sources.Wholly(t, computed, scale));
         return Hold(new ImageCheck(imagePath, still.Kind, still.Width, still.Height, items, strays, answer.Provenance?.Model, answer.Provenance?.Endpoint)
-            { Hash = Hash(full), Ignored = ignored, UnreadableScripts = Scripts });
+            { Hash = Hash(full), Ignored = ignored, UnreadableScripts = Scripts, Execution = execution });
     }
 
     /// <summary>
@@ -450,6 +465,15 @@ public sealed partial class VerifyToolkit
         var v = verdict?.Trim().ToLowerInvariant();
         if (v is not ("misread" or "real"))
             throw new ArgumentException($"Verify.stray's verdict is 'misread' (the {check.Evidence} shows what the {check.Piece} set) or 'real' (a fault in the {check.Piece}).");
+        // A misreading clears the check, so it says what was seen: the note is how the director knows the frame was looked at.
+        if (v == "misread" && string.IsNullOrWhiteSpace(note))
+            throw new ArgumentException($"Verify.stray: say what the {check.Evidence} shows. Verify.stray('{check.Name}', {number}, 'misread', "
+                + $"'the {check.Evidence} shows \"…\" as set'): a misreading is settled by what you saw there.");
+        if (settledHere >= MaxSettlesPerScript)
+            throw new InvalidOperationException($"Verify.stray: {MaxSettlesPerScript} strays settled in this script already. Look at each "
+                + $"{check.Evidence} and settle a few a script, each with what it shows; settling them all in a loop is not looking. "
+                + "If many share one cause, say so in direction.md, and settle each as you confirm it.");
+        settledHere++;
         stray.Verdict = v;
         stray.Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         record?.Invoke($"{check.Piece}.stray", new Dictionary<string, object?>
@@ -806,6 +830,7 @@ public sealed partial class VerifyToolkit
 
     private readonly VideoReader? video;
     private readonly string? projectRoot;
+    private readonly string? execution;
     private readonly SessionContext? session;
     private readonly Action<string, IReadOnlyDictionary<string, object?>>? record;
     private readonly FactChecker? facts;
@@ -826,6 +851,16 @@ public sealed partial class VerifyToolkit
 
     /// <summary>The checks this script ran: their strays cannot have been looked at yet.</summary>
     private readonly HashSet<ReadBackCheck> madeHere = [];
+
+    /// <summary>Strays this script has settled, against <see cref="MaxSettlesPerScript"/>.</summary>
+    private int settledHere;
+
+    /// <summary>
+    /// The strays one script may settle. lessonsets1 (2026-12-01) looked at 4 of its frames and settled 180 strays in three
+    /// `for` loops with no note, which turned its read-back to passed while its own report said it failed. A few frames
+    /// looked at a script is the work; a loop over every number is not.
+    /// </summary>
+    internal const int MaxSettlesPerScript = 10;
     #endregion
 
     #region Types
@@ -916,9 +951,12 @@ public sealed class ReadBackStray(int number, string read, double? at, string? f
     /// <summary>The text set nearest to it, when the reading resembles one: a different figure in a line the piece did set.</summary>
     public string? Near { get; } = near;
 
-    /// <summary><c>'different figure'</c>, <c>'never set'</c>, or <c>'unreadable script'</c> — a reading of Arabic or Hindi by
-    /// Nemotron, which cannot be trusted with them, so only the frame says whether it is the line as set.</summary>
+    /// <summary><c>'different figure'</c>, <c>'never set'</c>, <c>'unreadable script'</c> — a reading of Arabic or Hindi by
+    /// Nemotron, which cannot be trusted with them, so only the frame says whether it is the line as set — or <c>'not read'</c>:
+    /// a still's line the reader missed (<see cref="Near"/>), <see cref="Read"/> being the closest reading or empty.</summary>
     public string Kind { get; } = kind;
+
+    internal const string NotRead = "not read";
 
     /// <summary>Null until looked at; then <c>'misread'</c> or <c>'real'</c>.</summary>
     public string? Verdict { get; internal set; }
@@ -982,7 +1020,9 @@ public abstract class ReadBackCheck(string name, Dictionary<string, object?>[] i
         var real = Strays.Count(s => s.Verdict == "real");
         var bySource = Items.GroupBy(i => (string)i["source"]!).OrderByDescending(g => g.Count()).Select(g => $"{g.Count()} {g.Key}");
         var missed = Items.Where(i => (string?)i["status"] == "missed").ToArray();
-        var evidence = pending == 1 ? $"its {Evidence}" : $"their {Evidence}s";
+        var unread = Strays.Where(s => s.Verdict is null && s.Kind == ReadBackStray.NotRead).ToArray();
+        var pendingSet = pending - unread.Length;
+        string Evidences(int n) => n == 1 ? $"its {Evidence}" : $"their {Evidence}s";
         var web = Items.Select(i => (Text: (string)i["text"]!, Web: i.GetValueOrDefault("web") as Dictionary<string, object?>))
             .Where(w => w.Web is not null).Select(w => (w.Text, Verdict: w.Web!["verdict"] as string, Error: w.Web["error"] as string)).ToArray();
         var unsupported = web.Where(w => w.Verdict == FactCheck.NotSupported).ToArray();
@@ -1002,7 +1042,11 @@ public abstract class ReadBackCheck(string name, Dictionary<string, object?>[] i
             + (unsupported.Length == 0 ? "" : Facts(unsupported.Length, $"not supported by the sources the web check read ({Texts(unsupported)}): correct it, or find it in a document; a fact nothing supports comes off."))
             + (unsettled.Length == 0 ? "" : Facts(unsettled.Length, $"the sources leave unsettled ({Texts(unsettled)}): state it as they do if you can; otherwise the director sees it marked unsettled."))
             + (notChecked.Length == 0 ? "" : Facts(notChecked.Length, $"not checked on the web ({notChecked[0].Error ?? "no decision"}): recorded as unchecked."))
-            + (pending == 0 ? "" : $" {pending} reading{(pending == 1 ? "" : "s")} of text the {Piece} never set: look at {evidence} ({string.Join(", ", Strays.Where(s => s.Verdict is null).Select(s => s.Frame ?? "none saved"))}), then Verify.stray('{Name}', n, 'misread' | 'real').")
+            + (pendingSet == 0 ? "" : $" {pendingSet} reading{(pendingSet == 1 ? "" : "s")} of text the {Piece} never set: look at {Evidences(pendingSet)} ({string.Join(", ", Strays.Where(s => s.Verdict is null && s.Kind != ReadBackStray.NotRead).Select(s => s.Frame ?? "none saved"))}), then Verify.stray('{Name}', n, 'misread' | 'real').")
+            + (unread.Length == 0 ? "" : $" {unread.Length} line{(unread.Length == 1 ? "" : "s")} the reader did not read, each a stray of its own until its {Evidence} is looked at ("
+                + string.Join("; ", unread.Take(4).Select(s => $"{s.Number}: \"{Clip(s.Near!)}\" in {s.Frame ?? "none saved"}"))
+                + $"): where the {Evidence} shows the line plainly, Verify.stray('{Name}', n, 'misread', 'the {Evidence} shows \"…\" as set'); "
+                + $"where it is hidden, covered or too small, 'real', and fix it. A line too small or covered is not read by its audience either.")
             + (real == 0 ? "" : $" {real} confirmed fault{(real == 1 ? "" : "s")} in the {Piece}: fix and {Again} again.")
             + (Ignored.Length == 0 ? "" : $" {Ignored.Length} computed entr{(Ignored.Length == 1 ? "y was" : "ies were")} not used, as the working shows no arithmetic ({string.Join(", ", Ignored.Take(4).Select(k => $"'{Clip(k)}'"))}): a figure from a document is found on its page without one, and a fact no document holds goes in sources.")
             + (Empty ? $" Nothing was checked: the {Piece} set no text and the reader read none, so this read-back vouches for nothing. "
@@ -1102,8 +1146,11 @@ public sealed class FilmCheck(string video, double duration, Dictionary<string, 
 
     internal override string Note => SizeNote + LengthNote + (TimeScale == 1 ? ""
         : $" The watcher's times came back in the wrong unit and were read ×{TimeScale:0.##} to match the film; its seconds are approximate.")
-        + string.Concat(Shifts.Select(s => $" The watcher's times jumped: what it dated {s.From:0.#}–{s.To:0.#} s was {Math.Abs(s.By):0.#} s "
-            + $"{(s.By > 0 ? "late" : "early")} and was moved back to the film's time; its seconds there are approximate."))
+        + string.Concat(Shifts.Select(s => s.Clock > 0
+            ? $" The watcher wrote its times as minutes and seconds run together: what it dated {s.From:0.##}–{s.To:0.##} s was read as "
+              + $"m:ss ({s.From:0.##} as {Minutes(FilmReadBack.Clock(s.From, s.Clock) ?? 0)}) and moved to the film's time; its seconds there are approximate."
+            : $" The watcher's times jumped: what it dated {s.From:0.#}–{s.To:0.#} s was {Math.Abs(s.By):0.#} s "
+              + $"{(s.By > 0 ? "late" : "early")} and was moved back to the film's time; its seconds there are approximate."))
         + UnreadNote
         + (Watched is null ? ""
         : $" Read from {Watched}, a copy at most {VerifyToolkit.WatchHeight} px tall: {Video} is {VerifyToolkit.Megabytes(FilmBytes ?? 0)} MB, "
@@ -1115,7 +1162,8 @@ public sealed class FilmCheck(string video, double duration, Dictionary<string, 
         var e = base.Event();
         e["duration"] = duration;
         if (TimeScale != 1) e["timeScale"] = TimeScale;
-        if (Shifts.Length > 0) e["shifts"] = Shifts.Select(s => (object?)new Dictionary<string, object?> { ["from"] = s.From, ["to"] = s.To, ["by"] = s.By }).ToArray();
+        if (Shifts.Length > 0) e["shifts"] = Shifts.Select(s => (object?)new Dictionary<string, object?>
+            { ["from"] = s.From, ["to"] = s.To, ["by"] = s.By, ["clock"] = s.Clock > 0 ? s.Clock : null }).ToArray();
         if (ReadTo is { } readTo) e["readTo"] = readTo;
         if (Watched is not null) (e["watched"], e["filmBytes"]) = (Watched, FilmBytes);
         if (Size is { Error: null } s) (e["size"], e["asked"]) = ($"{s.Width} × {s.Height}", s.Asked);
@@ -1137,6 +1185,10 @@ public sealed class FilmCheck(string video, double duration, Dictionary<string, 
                 + "the watcher stopped short of them, so their misses say nothing about whether they read. Look at the film there before calling one a fault.";
         }
     }
+
+    /// <summary>Seconds as the film's clock writes them: 123.5 is 2:03.5.</summary>
+    private static string Minutes(double seconds) =>
+        $"{Math.Floor(seconds / 60):0}:{(seconds % 60).ToString("00.#", CultureInfo.InvariantCulture)}";
 
     private string SizeNote => Size switch
     {
@@ -1172,6 +1224,16 @@ public sealed class ImageCheck(string image, string source, int width, int heigh
     protected override string Where => "on the image";
     protected override string Again => "render";
 
+    public int Width => width;
+    public int Height => height;
+
+    /// <summary>The script that read it, for the delivery check: a final written by a script that read no still of its size.</summary>
+    internal string? Execution { get; init; }
+
+    /// <summary>The claim a deliverable still records when it is written: kept under <see cref="VerifyToolkit.ReadBackPrefix"/>,
+    /// so <c>Stage.check</c> cannot write it.</summary>
+    internal static string DeliveredClaim(string artifact) => $"{VerifyToolkit.ReadBackPrefix}{artifact}: the delivered render was read back";
+
     internal override Dictionary<string, object?> Event()
     {
         var e = base.Event();
@@ -1197,8 +1259,11 @@ internal static class FilmReadBack
 
     internal sealed record Outcome(Reading?[] Seen, Unmatched[] Strays);
 
-    /// <summary>Readings the watcher dated <c>From</c>–<c>To</c> s, moved back <c>By</c> seconds to the film's time.</summary>
-    internal sealed record Shift(double From, double To, double By);
+    /// <summary>
+    /// Readings the watcher dated <c>From</c>–<c>To</c> s, moved back <c>By</c> seconds to the film's time; or, with
+    /// <c>Clock</c> set, read as minutes and seconds run together, the written time × <c>Clock</c> (see <see cref="FilmReadBack.Clock"/>).
+    /// </summary>
+    internal sealed record Shift(double From, double To, double By, double Clock = 0);
     #endregion
 
     #region Methods
@@ -1330,6 +1395,17 @@ internal static class FilmReadBack
         static double? Min(double? a, double? b) => a is null ? b : b is null ? a : Math.Min(a.Value, b.Value);
         static double? Max(double? a, double? b) => a is null ? b : b is null ? a : Math.Max(a.Value, b.Value);
 
+        // A text read again while it is still on screen is that text, not a stray. The watcher lists everything visible in
+        // each scene it describes, and a label that stays up across scenes is set once: lessonsets1 (2026-12-01) kept one
+        // Venn diagram's U, A, B and 1–6 up through four scenes, and each scene's re-reading of them came back as 40 strays.
+        for (var k = 0; k < read.Count; k++)
+        {
+            if (used[k]) continue;
+            var figures = MatchFigures(read[k].Text);
+            used[k] = shown.Any(s => s.From is not null && InTime(s, read[k])
+                && Similarity(s.Text, read[k].Text) >= 0.95 && figures.SequenceEqual(MatchFigures(s.Text)));
+        }
+
         var strays = read.Select((r, k) => (r, k)).Where(x => !used[x.k]).Select(x =>
         {
             var near = shown.Where(s => s.From is not null && InTime(s, x.r)).Select(s => (s, score: Words(s.Text, x.r.Text)))
@@ -1390,6 +1466,27 @@ internal static class FilmReadBack
         var current = read.ToArray();
         var shifts = new List<Shift>();
         var seen = Match(shown, current).Seen.Count(s => s is not null);
+
+        // The clock first, as the commonest cause: a run of off-time readings that each land on a text they read exactly once
+        // their time is read as minutes and seconds run together (see Clock). Its errors are one offset per minute, so the
+        // offsets below would fit it a minute at a time, and miss a minute with too few readings to agree.
+        foreach (var scale in ClockScales)
+        {
+            var off = current.Where(r => r.From is not null && !OnTime(shown, r)).ToArray();
+            var agreeing = off.Where(r => Clock(r.From!.Value, scale) is { } t && t <= duration + Slack
+                && shown.Any(s => s.From is not null && Exact(s, r) && InTime(s, r with { From = t }))).ToArray();
+            if (agreeing.Length < MinShiftRun) continue;
+            var (from, to) = (agreeing.Min(r => r.From!.Value), agreeing.Max(r => r.From!.Value));
+            var moved = current.Select(r => r.From is { } at && at >= from && at <= to
+                && Clock(at, scale) is { } t && t <= duration + Slack && Movable(r, t)
+                    ? r with { From = t, To = r.To is { } end && Clock(end, scale) is { } e && e >= t ? e : t } : r).ToArray();
+            var now = Match(shown, moved).Seen.Count(s => s is not null);
+            if (now <= seen) continue;
+            (current, seen) = (moved, now);
+            shifts.Add(new Shift(from, to, 0, scale));
+        }
+
+        // Then any jump the clock does not explain: one offset, agreed on by a run of exact readings.
         for (var pass = 0; pass < MaxShifts; pass++)
         {
             var late = current.Where(r => r.From is not null && !OnTime(shown, r)).ToArray();
@@ -1407,7 +1504,7 @@ internal static class FilmReadBack
             var by = Median([.. agreeing.Select(o => o.By)]);
             var (from, to) = (agreeing.Min(o => o.Reading.From!.Value), agreeing.Max(o => o.Reading.From!.Value));
             // Every off-time reading in the run moves, matched to a text or not: its time is the watcher's error either way.
-            var moved = current.Select(r => r.From is { } at && at >= from && at <= to && !OnTime(shown, r)
+            var moved = current.Select(r => r.From is { } at && at >= from && at <= to && Movable(r, at - by)
                 && at - by >= -Slack && at - by <= duration + Slack ? r with { From = at - by, To = r.To - by } : r).ToArray();
             var now = Match(shown, moved).Seen.Count(s => s is not null);
             if (now <= seen) break;
@@ -1417,6 +1514,33 @@ internal static class FilmReadBack
         return (current, [.. shifts]);
 
         static double Median(double[] xs) => xs.Order().ElementAt(xs.Length / 2);
+
+        // A reading in a run moves when it is off time, or when it reads no text exactly where it was dated and reads one
+        // exactly where it moves to. "On time" is loose (a text it resembles is up), and lessonsets1's "A ⊂ B", dated 21.1 s
+        // for 2:11, resembled the question then on screen, "A ∩ B, A ∪ B and A′", so it stayed, a stray and a miss.
+        bool Movable(Reading r, double to) => !OnTime(shown, r)
+            || !shown.Any(s => s.From is not null && InTime(s, r) && Exact(s, r))
+               && shown.Any(s => s.From is not null && Exact(s, r) && InTime(s, r with { From = to }));
+        static bool Exact(Shown s, Reading r) =>
+            Similarity(s.Text, r.Text) >= 0.95 && MatchFigures(s.Text).SequenceEqual(MatchFigures(r.Text));
+    }
+
+    /// <summary>
+    /// A time the watcher wrote as minutes and seconds run together, as seconds: <c>203.5</c> (× 1), <c>20.35</c> (× 10) or
+    /// <c>2.035</c> (× 100) is 2:03.5, 123.5 s. Null when it cannot be one: under a minute, or seconds past 59.
+    /// </summary>
+    /// <remarks>
+    /// lessonsets1 (2026-12-01): every reading from 1:02 to 2:00 came back as 102–160 (40 s late, as m:ss with its colon
+    /// dropped), then from 2:03 as 20.35–25.05. polsonpromo5's "exactly 40 s late" (2026-11-29, a text at 1:05 read at 105) was
+    /// the same habit: any time in the second minute written that way is 40 s late, and in the third 80 s, which the first
+    /// lessonsets1 film's read-back also showed. <see cref="Realign"/>'s offsets fit one minute at a time; this fits them all.
+    /// </remarks>
+    internal static double? Clock(double written, double scale)
+    {
+        var v = Math.Round(written * scale, 3);
+        var minutes = Math.Floor(v / 100);
+        var seconds = Math.Round(v - minutes * 100, 3);
+        return minutes >= 1 && seconds < 60 ? minutes * 60 + seconds : null;
     }
 
     /// <summary>Whether a reading is on screen with a set text it resembles, or with one line of it.</summary>
@@ -1562,6 +1686,9 @@ internal static class FilmReadBack
     /// <summary>How many jumps one reading may be realigned at (<see cref="Realign"/>).</summary>
     internal const int MaxShifts = 3;
 
+    /// <summary>What a clock-written time is multiplied by before it is read as minutes and seconds (<see cref="Clock"/>).</summary>
+    private static readonly double[] ClockScales = [1, 10, 100];
+
     private static readonly Dictionary<char, char> Superscript = new()
     {
         ['⁰'] = '0', ['¹'] = '1', ['²'] = '2', ['³'] = '3', ['⁴'] = '4', ['⁵'] = '5', ['⁶'] = '6', ['⁷'] = '7', ['⁸'] = '8', ['⁹'] = '9',
@@ -1684,12 +1811,14 @@ internal static partial class MathReading
     /// </summary>
     internal static List<(string Raw, string Compare, int First, int Last)> Prepare(IReadOnlyList<string> read)
     {
-        var prepared = new List<(string, string, int, int)>();
+        var prepared = new List<(string Raw, string Compare, int First, int Last)>();
         read = [.. read.Select(Unwrap)];
         for (var i = 0; i < read.Count; i++)
         {
             var r = read[i];
             if (!LooksLikeMath(r)) { prepared.Add((r, r, i, i)); continue; }
+            // Delimiters still inside once the outer ones are off: words with mathematics among them, not one equation.
+            if (r.Contains('$') || r.Contains(@"\(", StringComparison.Ordinal)) { prepared.Add((r, Symbols(r), i, i)); continue; }
             if (EquationLayout.LinearFromLatex(r) is { } linear && !Incomplete(r)) { prepared.Add((r, linear, i, i)); continue; }
             if (i + 1 < read.Count && Join(r, read[i + 1]) is { } joined && EquationLayout.LinearFromLatex(joined) is { } whole)
             {
@@ -1697,9 +1826,33 @@ internal static partial class MathReading
                 i++;
                 continue;
             }
-            prepared.Add((r, EquationLayout.LinearFromLatex(r) ?? r, i, i));
+            prepared.Add((r, EquationLayout.LinearFromLatex(r) ?? Symbols(r), i, i));
         }
+        // A reading of a symbol alone (∅, =) is neither a match nor a stray, as a text with no letter or digit is never missed.
+        prepared.RemoveAll(p => FilmReadBack.Symbol(p.Compare));
         return prepared;
+    }
+
+    /// <summary>
+    /// A reading in LaTeX that will not parse as one equation, written in the symbols the piece sets: <c>A \cap B</c> is
+    /// <c>A ∩ B</c>, <c>\emptyset</c> is <c>∅</c>, <c>\{4, 5\}</c> is <c>{4, 5}</c>, and <c>$A'$ and $B$</c> loses its
+    /// delimiters and keeps its words.
+    /// </summary>
+    /// <remarks>
+    /// lessonsets1 (2026-12-01), a lesson on set notation: the film set "∅" and "A ∩ B, A ∪ B and A′" as text, and the
+    /// watcher wrote them as <c>\emptyset</c> and <c>A \cap B$, $A \cup B$ and $A'</c>. Prose around the mathematics will not
+    /// parse, so the reading was compared as written, its "cap" and "cup" words the set text never had.
+    /// </remarks>
+    internal static string Symbols(string reading)
+    {
+        var s = reading.Replace(@"\$", "\u0001");
+        s = Styled().Replace(s, "$1");                                      // \text{ and }, \mathrm{d}: the words themselves
+        s = Spacing().Replace(s, " ");                                      // \; \, \quad
+        s = Escaped().Replace(s, "$1");                                     // \{ \} \% \&
+        s = Command().Replace(s, m => LatexSymbols.TryGetValue(m.Groups[1].Value, out var symbol) ? symbol : m.Value);
+        s = Regex.Replace(s, @"\^\{?′\}?", "′");                             // A^{\prime}, A^\prime
+        s = Regex.Replace(s, @"\\[()\[\]]|\$", "");                          // the delimiters, inline or display
+        return Regex.Replace(s.Replace("\u0001", "$"), @"[ \t]{2,}", " ").Trim();
     }
 
     /// <summary>A command, a superscript, or a braced subscript: <c>\frac</c>, <c>b^2</c>, <c>x_{i}</c>.</summary>
@@ -1750,6 +1903,37 @@ internal static partial class MathReading
         return false;
     }
 
+    /// <summary>The LaTeX commands a reader writes for a symbol, and the symbol: what <see cref="Symbols"/> puts back.</summary>
+    private static readonly Dictionary<string, string> LatexSymbols = new(StringComparer.Ordinal)
+    {
+        ["cap"] = "∩", ["cup"] = "∪", ["emptyset"] = "∅", ["varnothing"] = "∅", ["subset"] = "⊂", ["subseteq"] = "⊆",
+        ["supset"] = "⊃", ["supseteq"] = "⊇", ["in"] = "∈", ["notin"] = "∉", ["ni"] = "∋", ["setminus"] = "∖", ["complement"] = "∁",
+        ["prime"] = "′", ["times"] = "×", ["cdot"] = "·", ["div"] = "÷", ["pm"] = "±", ["mp"] = "∓", ["le"] = "≤", ["leq"] = "≤",
+        ["ge"] = "≥", ["geq"] = "≥", ["ne"] = "≠", ["neq"] = "≠", ["approx"] = "≈", ["equiv"] = "≡", ["to"] = "→",
+        ["rightarrow"] = "→", ["leftarrow"] = "←", ["Rightarrow"] = "⇒", ["iff"] = "⇔", ["infty"] = "∞", ["land"] = "∧",
+        ["lor"] = "∨", ["neg"] = "¬", ["forall"] = "∀", ["exists"] = "∃", ["mid"] = "|", ["vert"] = "|", ["ldots"] = "…",
+        ["cdots"] = "⋯", ["dots"] = "…", ["circ"] = "∘", ["angle"] = "∠", ["triangle"] = "△", ["perp"] = "⊥", ["parallel"] = "∥",
+        ["degree"] = "°", ["left"] = "", ["right"] = "",
+        ["alpha"] = "α", ["beta"] = "β", ["gamma"] = "γ", ["delta"] = "δ", ["epsilon"] = "ε", ["theta"] = "θ", ["lambda"] = "λ",
+        ["mu"] = "μ", ["pi"] = "π", ["rho"] = "ρ", ["sigma"] = "σ", ["tau"] = "τ", ["phi"] = "φ", ["omega"] = "ω",
+        ["Delta"] = "Δ", ["Sigma"] = "Σ", ["Omega"] = "Ω", ["Pi"] = "Π",
+    };
+
+    /// <summary>A styling command around words: <c>\text{ and }</c>, <c>\mathrm{d}</c>, <c>\textbf{x}</c>.</summary>
+    [GeneratedRegex(@"\\(?:text|textrm|textbf|textit|mathrm|mathbf|mathit|operatorname)\s*\{([^{}]*)\}")]
+    private static partial Regex Styled();
+
+    /// <summary>A spacing command: <c>\;</c>, <c>\,</c>, <c>\:</c>, <c>\!</c>, <c>\ </c>, <c>\quad</c>, <c>\qquad</c>.</summary>
+    [GeneratedRegex(@"\\(?:[;,:! ]|q?quad(?![A-Za-z]))")]
+    private static partial Regex Spacing();
+
+    /// <summary>An escaped character a reader writes for itself: <c>\{</c>, <c>\}</c>, <c>\%</c>, <c>\&amp;</c>, <c>\#</c>, <c>\_</c>.</summary>
+    [GeneratedRegex(@"\\([{}%&#_])")]
+    private static partial Regex Escaped();
+
+    /// <summary>A command by name: <c>\cap</c>.</summary>
+    [GeneratedRegex(@"\\([A-Za-z]+)")]
+    private static partial Regex Command();
 }
 
 /// <summary>Where a text on screen came from, looked up rather than asked: the brief, a document page, Qloo, research.</summary>

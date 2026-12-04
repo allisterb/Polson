@@ -74,5 +74,8 @@ public sealed partial class SessionContext
 
     /// <summary>Every piece's latest check by its name, so <c>Verify.stray(piece, n, …)</c> settles film B after film C was checked.</summary>
     public Dictionary<string, ReadBackCheck> ReadBacks { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Stills whose <c>Verify.image</c> was still being read when its script ended, by execution and size.</summary>
+    public HashSet<(string Execution, int Width, int Height)> PendingStills { get; } = [];
     #endregion
 }

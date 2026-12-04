@@ -105,9 +105,10 @@ public sealed record DocumentOptions
     /// <remarks>
     /// For a long document. A 313-page S-1 is about 400k tokens, all of it sent with every question; its contents page
     /// says where each section is, so map it once (<c>pages: '1-8'</c>) and ask each question of the pages that hold it.
-    /// Evidence is found only on the pages read. Part of the cache key.
+    /// Evidence is found only on the pages read. Part of the cache key. A page number or an array of them (<c>[12, 13]</c>)
+    /// is taken too: an array was refused with a .NET conversion error the agent could not act on.
     /// </remarks>
-    public string? Pages { get; init; }
+    public object? Pages { get; init; }
 }
 
 #endregion
@@ -349,7 +350,7 @@ public enum DocumentFailure
     /// <summary>The model declined on safety grounds.</summary>
     SafetyBlocked = 7,
 
-    /// <summary>A 200 carrying no text.</summary>
+    /// <summary>A 200 carrying no text, or, where a schema was given, text that is not it.</summary>
     NoAnswer = 8,
 
     RateLimited = 9,
@@ -392,8 +393,9 @@ internal static class DocumentRemedy
         DocumentFailure.SafetyBlocked =>
             "The model declined to answer. Reword the question; repeating it unchanged will not help.",
         DocumentFailure.NoAnswer =>
-            "The service answered with no text. Treat this as no answer at all rather than as an "
-            + "empty one, and do not draw a blank in its place.",
+            "The service answered with no text, or not in the schema's shape. Treat this as no answer at all rather "
+            + "than as an empty one, and do not draw a blank in its place. Nothing was kept, so asking again reads again; "
+            + "a smaller schema or fewer pages is likelier to come back whole.",
         DocumentFailure.RateLimited => "Throttled. The same request will work shortly.",
         DocumentFailure.Network => "The service was not reachable. Retrying is reasonable.",
         DocumentFailure.Timeout => "The service did not answer in time. Retrying is reasonable.",

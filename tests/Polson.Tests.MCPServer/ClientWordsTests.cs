@@ -123,6 +123,34 @@ public class ClientWordsTests : TestsRuntime, IDisposable
         Assert.Contains("recorded by the server", result.Error);
     }
 
+    /// <summary>
+    /// lessonlite1 (2026-12-02) never turned its read-back on and typed its own passing check: in an infographic project a
+    /// final written by a script that read no still fails a check the server records, which Stage.check cannot write. A
+    /// draft is left alone, and so is a final in a workflow that does not read back.
+    /// </summary>
+    [Fact]
+    public async Task TestAFinalStillNeverReadBackFailsInAnInfographicProject()
+    {
+        Manifest("vector_infographic");
+        const string Script = "const p = Snap(300, 200); p.text(20, 60, 'A ∩ B'); p;";
+
+        var final = await Tools().ExecuteScript(Script, 300, 200, outFile: "artifacts/final_a4.png");
+        var draft = await Tools().ExecuteScript(Script, 300, 200, outFile: "artifacts/draft.png");
+        var typed = await Tools().ExecuteScript("Stage.check('Read-back of artifacts/final_a4.png: the delivered render was read back', true);");
+
+        Assert.True(final.Success, final.Error);
+        var check = Assert.Single(final.Logs, l => l.StartsWith("[CHECK] FAIL Read-back of artifacts/final_a4.png", StringComparison.Ordinal));
+        Assert.Contains("300 × 200", check);
+        Assert.DoesNotContain(draft.Logs, l => l.Contains("Read-back of", StringComparison.Ordinal));
+        Assert.False(typed.Success);
+        var log = File.ReadAllText(Path.Combine(root, "events", "server.jsonl"));
+        Assert.Contains("\"claim\":\"Read-back of artifacts/final_a4.png: the delivered render was read back\",\"passed\":false", log);
+
+        Manifest("painting");
+        var painting = await Tools().ExecuteScript(Script, 300, 200, outFile: "artifacts/final.png");
+        Assert.DoesNotContain(painting.Logs, l => l.Contains("Read-back of", StringComparison.Ordinal));
+    }
+
     private void Manifest(string workflow) =>
         File.WriteAllText(Path.Combine(root, "project.json"), $"{{ \"id\": \"w\", \"workflow\": \"{workflow}\" }}");
 

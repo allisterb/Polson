@@ -173,10 +173,10 @@ public class DocumentProcessor : Runtime, IDisposable
         }
 
         int[]? pages = null;
-        if (opts.Pages is not null && (pages = ParsePages(opts.Pages)) is null)
+        if (PageSpec(opts.Pages) is { } spec && (pages = ParsePages(spec)) is null)
         {
             return Refused(DocumentFailure.InvalidRequest,
-                $"pages '{opts.Pages}' is not a page list. Write it as a print dialog takes it, counted from 1: '40-60, 75'.");
+                $"pages '{spec}' is not a page list. Write it as a print dialog takes it, counted from 1: '40-60, 75', or as an array of page numbers.");
         }
 
         byte[] bytes;
@@ -230,7 +230,8 @@ public class DocumentProcessor : Runtime, IDisposable
         if (cache is not null)
         {
             var key = DocumentCache.KeyOf(hash, keyQuery, useModel, mime);
-            if (await cache.Get(key) is { } hit)
+            // A schema'd answer that does not parse was cached before it was refused, and is read again rather than served.
+            if (await cache.Get(key) is { } hit && (schema is null || Parsed(hit.Text, schema) is not null))
             {
                 budget.CacheHits += 1;
                 RequisitionScope.Record(new RequisitionRecord(
@@ -270,7 +271,10 @@ public class DocumentProcessor : Runtime, IDisposable
         }
 
         var readKey = DocumentCache.KeyOf(hash, keyQuery, useModel, mime);
-        if (inFlight.TryGetValue(readKey, out var running)) return await WaitFor(running, named, useModel, ct);
+        // A finished read is taken out by a continuation that may not have run yet; joining it would hand an ask straight
+        // after a failure that same failure, where asking again is meant to read again.
+        if (inFlight.TryGetValue(readKey, out var running) && !running.IsCompleted)
+            return await WaitFor(running, named, useModel, ct, joined: true);
 
         if (!budget.CanAfford())
         {
@@ -374,10 +378,26 @@ public class DocumentProcessor : Runtime, IDisposable
     }
 
     /// <summary>The read waited on for <see cref="WaitSeconds"/>; past that, <c>Pending</c>, and it carries on into the cache.</summary>
-    private async Task<DocumentAnswer> WaitFor(Task<DocumentAnswer> reading, string named, string model, CancellationToken ct)
+    /// <param name="joined">Whether another script started it. Its record goes to the script that started it, which may have
+    /// ended, so this one records what it was given: lessonphone1's 0006 used an answer its record never mentioned.</param>
+    private async Task<DocumentAnswer> WaitFor(Task<DocumentAnswer> reading, string named, string model, CancellationToken ct,
+        bool joined = false)
     {
         var done = await Task.WhenAny(reading, Task.Delay(TimeSpan.FromSeconds(WaitSeconds), ct));
-        if (done == reading) return await reading;
+        if (done == reading)
+        {
+            var answer = await reading;
+            if (joined)
+            {
+                // Spent by the script that started it: here it is a hit, as the same answer from the cache would be.
+                RequisitionScope.Record(new RequisitionRecord(Kind, named, answer.Success,
+                    Failure: answer.Success ? null : answer.Failure.ToString(),
+                    Reason: answer.Success ? (answer.Warnings.Length == 0 ? null : string.Join("; ", answer.Warnings)) : answer.Error,
+                    Model: answer.Provenance?.Model ?? model, FromCache: answer.Success, Refused: false));
+                RecordBudgetState();
+            }
+            return answer;
+        }
         return Attempted(DocumentFailure.Pending,
             $"Still reading after {WaitSeconds:0} s. The read carries on and its answer is kept; ask the same question again.",
             named, model);
@@ -405,6 +425,15 @@ public class DocumentProcessor : Runtime, IDisposable
             }
 
             budget.TokensSpent += tokens;
+
+            // Asked for a shape, and what came back is not it: no answer, and not kept. Served as success it reads as an
+            // answer of null, and cached it is served that way to every later script asking the same question.
+            if (schema is not null && Parsed(text, schema) is null)
+            {
+                return Attempted(DocumentFailure.NoAnswer,
+                    $"The answer did not follow the schema ({text.Length} characters{(finish is null ? "" : $", finish {finish}")}).",
+                    named, answeredBy);
+            }
 
             // The evidence is the document's own words, so it is scanned with the answer: a quote is where an
             // instruction hidden in a filing would ride back.
@@ -689,6 +718,15 @@ public class DocumentProcessor : Runtime, IDisposable
         }
         return pages.Count == 0 ? null : [.. pages];
     }
+
+    /// <summary>A script's <c>pages</c> as a print dialog's list: text as given, a number or an array of them joined; null for none.</summary>
+    internal static string? PageSpec(object? pages) => pages switch
+    {
+        null => null,
+        string s => s,
+        System.Collections.IEnumerable items => string.Join(",", items.Cast<object?>().Select(p => Convert.ToString(p, System.Globalization.CultureInfo.InvariantCulture))),
+        _ => Convert.ToString(pages, System.Globalization.CultureInfo.InvariantCulture),
+    };
 
     /// <summary>Pages as the shortest list naming them, <c>40-60,75</c>: one spelling per choice, for the cache key.</summary>
     internal static string PageList(int[] pages) => string.Join(",", pages

@@ -104,6 +104,7 @@ public partial class DrawingMcpTools
         // the brief does not contain fails a check the server records; the brand sheet, with labels of its own, warns.
         // A store sign's every final is held to the same rule (ClientWords.IsSign).
         if (!result.Success) return;
+        CheckReadBack(result, outFile, session, executionId);
         var logo = ClientWords.Applies(ProjectRoot);
         var sign = !logo && ClientWords.IsSign(ProjectRoot);
         if ((logo || sign)
@@ -135,6 +136,43 @@ public partial class DrawingMcpTools
                 });
             }
         }
+    }
+
+    /// <summary>
+    /// A deliverable still of a workflow whose last check is <c>Verify.image</c> (<see cref="ClientWords.ReadsBack"/>), held to
+    /// having been read: the script that wrote it read a still of its size. Recorded under the read-back's prefix, which
+    /// <c>Stage.check</c> refuses, so a typed verdict cannot stand in for it.
+    /// </summary>
+    /// <remarks>
+    /// lessonlite1 (2026-12-02) copied the instructions' <c>if (ARGS.verify)</c>, never passed the switch, and wrote
+    /// <c>Stage.check('every line is supported…', true)</c> instead: its wrong Venn diagram was delivered with nothing failing.
+    /// </remarks>
+    private void CheckReadBack(DrawingExecutionResult result, string? outFile, SessionContext session, string executionId)
+    {
+        if (string.IsNullOrWhiteSpace(outFile) || result.ImageBytes is not { Length: > 0 } image || !ClientWords.ReadsBack(ProjectRoot)
+            || !Path.GetFileNameWithoutExtension(outFile.Trim()).StartsWith("final", StringComparison.OrdinalIgnoreCase))
+            return;
+        using var codec = SkiaSharp.SKCodec.Create(new SkiaSharp.SKMemoryStream(image));
+        if (codec is null) return;
+        var (w, h) = (codec.Info.Width, codec.Info.Height);
+        var read = session.ReadBacks.Values.OfType<ImageCheck>().Any(c => c.Execution == executionId && c.Width == w && c.Height == h);
+        var artifact = outFile.Trim().Replace('\\', '/');
+        var claim = ImageCheck.DeliveredClaim(artifact);
+        // lessonphone1 (2026-12-02): a still took 60–100 s to read, so a final was written while its read-back was pending,
+        // and told it was never read. It had been, and the next run unchanged shared that read; the detail says which.
+        var pending = !read && session.PendingStills.Contains((executionId, w, h));
+        var detail = read ? $"read back at {w} × {h} by the script that wrote it"
+            : pending ? $"written at {w} × {h} while its read-back was still pending, so it stands unread. Run the same script "
+              + "again, unchanged: the read carries on and is shared, and a still can take a minute or more."
+            : $"written at {w} × {h} by a script that read no still of that size: write the final from a run whose script calls "
+              + "Verify.image on what it renders (with its switch on, if it has one: args '{\"verify\":true}'). "
+              + "A Stage.check of your own does not stand in for it.";
+        Events.Append("check", session.Stage, executionId, new Dictionary<string, object?>
+        {
+            ["claim"] = claim, ["passed"] = read, ["detail"] = detail, ["by"] = "verify",
+        });
+        result.Logs.Add($"[CHECK] {(read ? "PASS" : "FAIL")} {claim} - {detail}");
+        result.RecordCheck(claim, read, detail);
     }
 
     [McpServerTool(Name = "Research")]

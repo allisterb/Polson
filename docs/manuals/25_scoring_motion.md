@@ -198,7 +198,7 @@ A contact sheet shows you the film; it does not tell you whether a viewer will r
 
 What comes back is three findings:
 - **A text set but not read** usually held too briefly or was set too small. That is a reading-time fault before it is the watcher's.
-- **A reading of something never set** may be the watcher's misreading or a real fault, such as a figure caught half-drawn or a frame of the wrong scene. You cannot tell which from the words. Look at the frame it saved, then `Verify.stray(n, 'misread' | 'real')`.
+- **A reading of something never set** may be the watcher's misreading or a real fault, such as a figure caught half-drawn or a frame of the wrong scene. You cannot tell which from the words. Look at the frame it saved, then `Verify.stray(n, 'misread', 'what the frame shows')` or `Verify.stray(n, 'real')`, a few at a time.
 - **A figure with no source** has no business on screen until you find it in a document or the brief, or give its working.
 
 The watching is a judgment, and the check records it as one itself. Settle a stray in a later script than the check, after you have looked at its frame.

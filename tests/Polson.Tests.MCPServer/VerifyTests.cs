@@ -284,7 +284,8 @@ public class VerifyTests : TestsRuntime, IDisposable
 
     /// <summary>
     /// polsonpromo5: the watcher read on time to 56.5 s, then dated every line from the 65 s scene exactly 40 s late, and
-    /// read nothing after 136 s. The late run is moved back and seen; the unread tail stays missed, not stray.
+    /// read nothing after 136 s. The "jump" was 1:05 written as 105, m:ss with its colon dropped, which is 40 s late for any
+    /// time in the second minute: read as a clock, the run is moved back and seen; the unread tail stays missed, not stray.
     /// </summary>
     [Fact]
     public void TestAJumpInTheWatchersTimesIsMovedBack()
@@ -302,11 +303,93 @@ public class VerifyTests : TestsRuntime, IDisposable
         var outcome = FilmReadBack.Match(shown, moved);
 
         var shift = Assert.Single(shifts);
-        Assert.Equal(40, shift.By, 0);
+        Assert.Equal(1, shift.Clock);
         Assert.Equal((105d, 115.7), (shift.From, shift.To));
         Assert.Empty(outcome.Strays);
         Assert.Equal(7, outcome.Seen.Count(s => s is not null));
         Assert.Null(outcome.Seen[7]);                                    // the tail was never read: missed, honestly
+    }
+
+    /// <summary>
+    /// A jump that is not a clock is still moved by one offset: readings 30 s late (not the 40 a minute's clock gives) at
+    /// times a clock cannot decode.
+    /// </summary>
+    [Fact]
+    public void TestAJumpThatIsNoClockIsMovedByItsOffset()
+    {
+        var shown = new[] { Shown("TITLE", 0, 5), Shown("FIRST LINE", 10, 14), Shown("SECOND LINE", 15, 19), Shown("THIRD LINE", 20, 24) };
+        var read = new[] { Read("TITLE", 0.5), Read("FIRST LINE", 40.5), Read("SECOND LINE", 45.5), Read("THIRD LINE", 50.5) };
+
+        var (moved, shifts) = FilmReadBack.Realign(shown, read, 30);
+
+        var shift = Assert.Single(shifts);
+        Assert.Equal((30.5, 0d), (shift.By, shift.Clock));
+        Assert.All(FilmReadBack.Match(shown, moved).Seen, Assert.NotNull);
+    }
+
+    /// <summary>
+    /// lessonsets1 (2026-12-01): from 2:03 the watcher wrote its times as m:ss over ten — 20.35 for 2:03.5, 23.7 for 2:37 —
+    /// and the whole tail of the film came back as strays at 20–25 s and misses at 2:03–2:57. Read as a clock, each lands.
+    /// </summary>
+    [Fact]
+    public void TestTimesWrittenAsMinutesAndSecondsAreReadAsAClock()
+    {
+        Assert.Equal(123.5, FilmReadBack.Clock(20.35, 10)!.Value, 3);
+        Assert.Equal(157, FilmReadBack.Clock(237, 1)!.Value, 3);
+        Assert.Null(FilmReadBack.Clock(45, 1));                          // under a minute is already seconds
+        Assert.Null(FilmReadBack.Clock(175, 1));                         // 1:75 is no time
+
+        var shown = new[] { Shown("Question 1", 22.5, 32), Shown("Question 4", 123.5, 131), Shown("A subset of B", 131, 137),
+            Shown("No: 5 is in B but not in A", 142, 157), Shown("Now try Exercises 10.4", 170.5, 180) };
+        var read = new[] { Read("Question 1", 22.5), Read("Question 4", 20.35), Read("A subset of B", 21.1),
+            Read("No: 5 is in B but not in A", 22.9), Read("Now try Exercises 10.4", 25.05) };
+        Assert.Equal(4, FilmReadBack.Match(shown, read).Strays.Length);
+
+        var (moved, shifts) = FilmReadBack.Realign(shown, read, 180);
+
+        Assert.Equal(10, Assert.Single(shifts).Clock);
+        var outcome = FilmReadBack.Match(shown, moved);
+        Assert.Empty(outcome.Strays);
+        Assert.All(outcome.Seen, Assert.NotNull);
+        Assert.Equal(22.5, moved[0].From);                               // a reading on time is left where it was
+    }
+
+    /// <summary>
+    /// lessonsets1: a Venn diagram's U, A, B and 1–6 stayed up through four scenes, set once each, and the watcher listed them
+    /// in every scene it described. A text read again while still on screen is that text; a word it never set is a stray.
+    /// </summary>
+    [Fact]
+    public void TestATextReadAgainWhileOnScreenIsNotAStray()
+    {
+        var shown = new[] { Shown("U", 30, 110), Shown("4", 36, 110), Shown("A ∩ B = {4}", 40, 48) };
+        var read = new[] { Read("U", 33), Read("4", 37), Read("U", 40), Read("4", 41), Read("A ∩ B = {4}", 42), Read("U", 55),
+            Read("4", 56), Read("GHOST", 57) };
+
+        var outcome = FilmReadBack.Match(shown, read);
+
+        Assert.All(outcome.Seen, Assert.NotNull);
+        Assert.Equal("GHOST", Assert.Single(outcome.Strays).Reading.Text);
+        Assert.Single(FilmReadBack.Match(shown, [Read("U", 33), Read("U", 140)]).Strays);   // read after it was gone: still a stray
+    }
+
+    /// <summary>
+    /// lessonsets1, a lesson on set notation: the film set "∅" and "What do A ∩ B, A ∪ B and A′ mean" as text, and the watcher
+    /// wrote `\emptyset` and `A \cap B$, $A \cup B$ and $A'`. Read in symbols, the line is seen, and a symbol alone is neither
+    /// seen nor a stray.
+    /// </summary>
+    [Fact]
+    public void TestLatexInAReadingOfTextIsReadAsItsSymbols()
+    {
+        Assert.Equal("A ∩ B, A ∪ B and A'", MathReading.Symbols(@"$A \cap B$, $A \cup B$ and $A'$"));
+        Assert.Equal("A ∩ B, A ∪ B and A'", MathReading.Symbols(@"A \cap B, \; A \cup B \text{ and } A'"));
+        Assert.Equal("B = {4, 5}", MathReading.Symbols(@"B = \{4, 5\}"));
+        Assert.Equal("A′ ⊂ U", MathReading.Symbols(@"A^{\prime} \subset U"));
+        Assert.Equal("costs $5", MathReading.Symbols(@"costs \$5"));
+
+        var prepared = MathReading.Prepare([@"\emptyset", @"What do $A \cap B$, $A \cup B$ and $A'$ mean"]);
+        var compared = Assert.Single(prepared);                          // ∅ alone has no letter or digit to compare
+        var shown = new[] { Shown("What do A ∩ B, A ∪ B and A′ mean", 22, 32) };
+        Assert.All(FilmReadBack.Match(shown, [Read(compared.Compare, 23)]).Seen, Assert.NotNull);
     }
 
     /// <summary>A real stray, or two lines read late by chance, is not a jump: nothing moves.</summary>
@@ -504,6 +587,43 @@ public class VerifyTests : TestsRuntime, IDisposable
         Assert.Equal(["film.verify", "check", "film.stray", "check", "film.stray", "check"], recorded);
         Assert.Throws<ArgumentException>(() => later.Stray(9, "misread"));
         Assert.Throws<ArgumentException>(() => later.Stray(1, "maybe"));
+        var silent = Assert.Throws<ArgumentException>(() => later.Stray(1, "misread"));   // a misreading says what was seen
+        Assert.Contains("say what the frame shows", silent.Message);
+    }
+
+    /// <summary>
+    /// lessonsets1 (2026-12-01) looked at 4 frames and settled 180 strays in three loops with no note, which turned its
+    /// read-back to passed. A script settles at most ten, each misreading with what its frame shows.
+    /// </summary>
+    [Fact]
+    public async Task TestStraysAreSettledAFewAScriptNotInALoop()
+    {
+        if (!FFmpeg.Available || !SkiaSharp.SKFontManager.Default.GetFontFamilies().Contains("Arial"))
+        {
+            Info("Skipped: needs ffmpeg and Arial.");
+            return;
+        }
+        var comp = new MotionToolkit(root).Composition(new Hashtable { ["width"] = 320d, ["height"] = 180d, ["fps"] = 12d, ["duration"] = 3d });
+        comp.Fill(new Hashtable { ["color"] = "#ffffff" });
+        comp.Text(new Hashtable { ["text"] = "BE COOL", ["family"] = "Arial", ["size"] = 40d, ["origin"] = new[] { 160d, 90d } });
+        comp.SaveVideo("output.mp4");
+        var items = new JsonArray(new JsonObject { ["text"] = "BE COOL", ["from"] = 0, ["to"] = 3 });
+        foreach (var word in new[] { "ALPHA", "BRAVO", "CHARLIE", "DELTA", "ECHO", "FOXTROT", "GOLF", "HOTEL", "INDIA", "JULIET", "KILO", "LIMA" })
+            items.Add(new JsonObject { ["text"] = word, ["from"] = 1, ["to"] = 2 });
+        using var video = new VideoReader([new NemotronEndpoint(NemotronEndpoint.Nebius, "https://tf.example/v1", "k", NemotronEndpoint.NebiusModel)],
+            new DocumentBudget(5), root, http: new HttpClient(new Answer(new JsonObject { ["items"] = items }.ToJsonString())));
+        var session = new SessionContext();
+        await new VerifyToolkit(video, root, session).Film(comp, "output.mp4");
+
+        var later = new VerifyToolkit(video, root, session);
+        for (var n = 1; n <= VerifyToolkit.MaxSettlesPerScript; n++) later.Stray(n, "misread", $"frame {n} shows only BE COOL");
+        var loop = Assert.Throws<InvalidOperationException>(() => later.Stray(11, "misread", "frame 11 shows only BE COOL"));
+        Assert.Contains("settled in this script already", loop.Message);
+
+        var next = new VerifyToolkit(video, root, session);                 // the next script, having looked again
+        next.Stray(11, "misread", "frame 11 shows only BE COOL");
+        var done = next.Stray(12, "misread", "frame 12 shows only BE COOL");
+        Assert.True((bool)done["passed"]!);
     }
 
     /// <summary>
@@ -549,7 +669,7 @@ public class VerifyTests : TestsRuntime, IDisposable
         object? Verdict(Dictionary<string, object?> r) => ((object?[])r["strays"]!).Cast<Dictionary<string, object?>>().Single()["verdict"];
         Assert.Equal("misread", Verdict(settled));
         Assert.Equal("real", Verdict(later.Stray(1, "real")));             // the unnamed form still settles the latest check, C
-        Assert.Equal("misread", Verdict(later.Stray("final_b", 1, "misread")));   // and B's verdict was kept, not C's
+        Assert.Equal("misread", Verdict(later.Stray("final_b", 1, "misread", "BE COOL alone")));   // and B's verdict was kept, not C's
         var unknown = Assert.Throws<ArgumentException>(() => later.Stray("final_a", 1, "misread"));
         Assert.Contains("'artifacts/final_b.mp4'", unknown.Message);
         var beyond = Assert.Throws<ArgumentException>(() => later.Stray(2, "misread"));
@@ -1001,6 +1121,29 @@ public class VerifyTests : TestsRuntime, IDisposable
     }
 
     /// <summary>
+    /// A still still being read when its script ends is held as pending, by execution and size, so the delivered-read-back
+    /// check can say so: lessonphone1 (2026-12-02) was told four finals were never read when their reads were under way.
+    /// </summary>
+    [Fact]
+    public async Task TestAStillStillBeingReadIsHeldAsPending()
+    {
+        var canvas = new global::Polson.Drawing.Skia.SkiaCanvas(300, 200);
+        canvas.GetContext().FillText("A ∩ B", 20, 60);
+        var gate = new TaskCompletionSource();
+        using var reader = new VideoReader([new NemotronEndpoint(NemotronEndpoint.Nebius, "https://tf.example/v1", "k", NemotronEndpoint.NebiusModel)],
+            new DocumentBudget(5), root, cache: new DocumentCache(Path.Combine(root, ".polson", "video")), http: new HttpClient(new Slow(gate.Task)))
+            { WaitSeconds = 0.2 };
+        var session = new SessionContext();
+
+        var result = await new VerifyToolkit(reader, root, session, execution: "e1").Image(canvas);
+        gate.SetResult();
+
+        Assert.False((bool)result["ok"]!);
+        Assert.Equal("Pending", result["failureName"]);
+        Assert.Equal([("e1", 300, 200)], session.PendingStills);
+    }
+
+    /// <summary>
     /// End to end on a real canvas: one line read as set, one read with another figure, one painted over and so missed. The
     /// still goes to the reader as an image; the stray's crop is saved and it stays pending until settled.
     /// </summary>
@@ -1043,11 +1186,16 @@ public class VerifyTests : TestsRuntime, IDisposable
         Assert.Equal(["BE COOL", "Returned $974 million", "+46%", "Hidden note", "Off the page"], items.Select(i => (string)i["text"]!));
         Assert.Equal(["seen", "missed", "seen", "missed", "off the canvas"], items.Select(i => (string)i["status"]!));
         Assert.Equal(["brief", "document", "computed", "own words", "own words"], items.Select(i => (string)i["source"]!));
-        var stray = Assert.Single(((object?[])result["strays"]!).Cast<Dictionary<string, object?>>());
-        Assert.Equal(("different figure", "Returned $974 million", "artifacts/verify/image-stray-1.png"), ((string)stray["kind"]!, (string)stray["near"]!, (string)stray["frame"]!));
+        var strays = ((object?[])result["strays"]!).Cast<Dictionary<string, object?>>().ToArray();
+        Assert.Equal(2, strays.Length);
+        Assert.Equal(("different figure", "Returned $974 million", "artifacts/verify/image-stray-1.png"), ((string)strays[0]["kind"]!, (string)strays[0]["near"]!, (string)strays[0]["frame"]!));
+        // The painted-over line waits too, with a crop of it: a miss on a still is not excused by being one of few.
+        Assert.Equal(("not read", "Hidden note", "artifacts/verify/image-stray-2.png"), ((string)strays[1]["kind"]!, (string)strays[1]["near"]!, (string)strays[1]["frame"]!));
         Assert.True(File.Exists(Path.Combine(root, "artifacts", "verify", "image-stray-1.png")));
+        Assert.True(File.Exists(Path.Combine(root, "artifacts", "verify", "image-stray-2.png")));
         Assert.False((bool)result["passed"]!);
         Assert.Contains("look at its crop", (string)result["summary"]!);
+        Assert.Contains("1 line the reader did not read", (string)result["summary"]!);
 
         // A citation passed as computed is set aside: its working shows no arithmetic.
         var cited = await new VerifyToolkit(reader, root, null).Image(canvas, new Dictionary<string, object?> { ["computed"] = new Dictionary<string, object?> { ["+46%"] = "from the letter" } });
@@ -1059,8 +1207,10 @@ public class VerifyTests : TestsRuntime, IDisposable
         Assert.Contains("artifacts/verify/image-stray-1.png", refused.Message);
         var later = new VerifyToolkit(reader, root, session, (type, _) => recorded.Add(type));
         var settled = later.Stray(1, "misread", "the crop shows $974 million");
+        Assert.False((bool)settled["passed"]!);                            // the line not read still waits
+        settled = later.Stray(2, "misread", "the crop shows Hidden note as set");
         Assert.True((bool)settled["passed"]!);
-        Assert.Equal(["image.verify", "check", "image.stray", "check"], recorded);
+        Assert.Equal(["image.verify", "check", "image.stray", "check", "image.stray", "check"], recorded);
 
         // The same pixels checked again keep the verdict already given; the check passes without settling again.
         var again = await new VerifyToolkit(reader, root, session).Image(canvas, new Dictionary<string, object?> { ["computed"] = new Dictionary<string, object?> { ["+46%"] = "582.3 / 399.0 − 1" } });
@@ -1432,6 +1582,16 @@ public class VerifyTests : TestsRuntime, IDisposable
         var result = new JsDrawingEngine().Execute("const c = createCanvas(4, 4); Stage.check('Claim checked: mine', true); c;", 4, 4, null, "png", 90);
         Assert.False(result.Success);
         Assert.Contains("Verify.claim", result.Error);
+    }
+
+    /// <summary>A reader that answers only when <paramref name="gate"/> opens.</summary>
+    private sealed class Slow(Task gate) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            await gate;
+            return new HttpResponseMessage(HttpStatusCode.InternalServerError);
+        }
     }
 
     private sealed class Answer(string content) : HttpMessageHandler

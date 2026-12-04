@@ -710,6 +710,9 @@ internal static class ProjectGenerator
         // A promo is a pitch's shape for any subject: ninety seconds by default, up to two minutes, read from the director's
         // material, claims confirmed and every line narrated. The pitch's allowance until a run measures it.
         ["motion.promo"] = 90,
+        // A lesson is a promo's shape for a class: the material read, every claim confirmed, two minutes by default and
+        // narrated, plus the teacher's notes. The promo's allowance until a run measures it.
+        ["motion.lesson"] = 90,
         // A minute of film like the trailer's, with a plan whose every formula and claim is checked before anything is
         // drawn, narration spoken line by line, and a read-back. No measured run behind it yet; tune after the first.
         ["math_explainer"] = 60,
@@ -717,6 +720,9 @@ internal static class ProjectGenerator
         // Same allowance as `infographic`: the vector discipline changes what is built, not how long
         // it takes. Two Apollo vector runs finished inside it, the longer at 18.6 minutes.
         ["vector_infographic"] = 30,
+        // A lesson graphic reads the teacher's material and confirms every line against it before drawing, which the
+        // figures-only infographic does not. Ten minutes for that until a run measures it.
+        ["vector_infographic.lesson"] = 40,
         ["drawing"] = 45,
         ["comic"] = 60,
         ["painting"] = 120,
@@ -777,11 +783,19 @@ internal static class ProjectGenerator
     /// A type's instructions. A dotted type is a kind within its family — <c>report.s1</c> is a report on an S-1 — so it is
     /// the family's text with the kind's own in its <c>{{FILING}}</c>; a family's type alone leaves that empty.
     /// </summary>
+    /// <remarks>
+    /// A kind named after another of the workflow's types — <c>lesson.swiss</c>, a lesson in the swiss language — gets that
+    /// type's text as its <c>{{LOOK}}</c>, so a family can take a style axis the workflow already has without copying it.
+    /// </remarks>
     static string TypeText(string workflow, string type) => type.Length == 0 ? ""
         : Render(workflow, $"type.{TypeFamily(type)}.md", new()
         {
-            ["FILING"] = type.Contains('.') ? Render(workflow, $"type.{type}.md", []).TrimEnd() : "",
+            ["FILING"] = type.Contains('.') ? Render(workflow, $"type.{type}.md", new() { ["LOOK"] = LookText(workflow, type) }).TrimEnd() : "",
         });
+
+    /// <summary>The text of the type a dotted kind is named after (<c>swiss</c> for <c>lesson.swiss</c>), or empty.</summary>
+    static string LookText(string workflow, string type) =>
+        type.Split('.', 2)[1] is var kind && TypesFor(workflow).Contains(kind) ? Render(workflow, $"type.{kind}.md", []).TrimEnd() : "";
 
     /// <summary>
     /// Reads workflow or type names out of the embedded resource manifest.
@@ -1585,6 +1599,7 @@ internal static class ProjectGenerator
         ["motion.report"] = ["13"],
         ["motion.pitch"] = ["13"],
         ["motion.promo"] = ["13"],
+        ["motion.lesson"] = ["13"],
     };
 
     /// <summary>The judgment manuals' preamble, then one entry per manual, or empty when there are none.</summary>
