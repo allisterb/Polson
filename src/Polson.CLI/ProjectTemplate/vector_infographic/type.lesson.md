@@ -202,14 +202,15 @@ pixels, and body text sits well above it:
 | A4 or Letter handout, 300 dpi | 38 px | 46 px or more | 9 pt and 11 pt on paper |
 | Projected, 1920 × 1080 | the room rule below | | |
 
-Check it from the read-back of each size, whose `items` carry the size every line was set at:
+**The studio measures it, not you.** `Verify.legibility(paper, { name })` (or a canvas) knows each size by its pixels,
+measures every line on the page, and records its own check; `Verify.image` runs it again with every read-back in a lesson
+project. `Stage.check` refuses a size or back-row claim of your own. Call it on each size as soon as its panels are laid
+out, before the read-back:
 
 ```javascript
-// After `const v = await Verify.image(paper, { name: 'final_a4', … })`: W is this size's width in pixels.
-const FLOOR = { 1080: 34, 2480: 38, 2550: 38 };
-const tiny = v.items.filter(i => i.status !== 'off the canvas' && i.size < FLOOR[W]);
-Stage.check(`every line of the ${W}-wide version is ${FLOOR[W]} px or larger`, tiny.length === 0,
-    tiny.slice(0, 6).map(i => `"${i.text}" ${i.size} px`).join('; ') || `smallest ${Math.min(...v.items.map(i => i.size))} px`);
+const legible = Verify.legibility(paper, { name: 'final_phone_1' });   // the floor for a 1080 × 1920 screen
+log(legible.summary);
+for (const s of legible.small) log(`${s.size} px  ${s.text}`);         // `size` on a phone or a page, `cap` on a slide
 ```
 
 A size that cannot hold its words at its floor is carrying too many: the phone splits a panel across two screens, the
@@ -224,15 +225,10 @@ Table 703.5.5** (US Department of Justice; public domain): **16 mm up to 1830 mm
 beyond**. It is a sign rule, cited as the best public rule of thumb for size, not as compliance; say so in
 `accuracy.md`.
 
-```javascript
-// The brief's "Shown on" line: the projected picture's width and the back row's distance, in metres.
-const ROOM = { screenWidthM: 2.5, backRowM: 8 }, PAGE_W = 1920;   // the projected size's width in pixels
-const minCapPx = (16 + Math.max(0, ROOM.backRowM * 1000 / 304.8 - 6) * 3.175) * PAGE_W / (ROOM.screenWidthM * 1000);
-// READ: every line the class reads, { text, capPx } — cap height from getBBox() of an "H" set in the line's face and size.
-const smallest = READ.reduce((a, b) => (b.capPx < a.capPx ? b : a));
-Stage.check('every line the class reads is legible from the back row', smallest.capPx >= minCapPx,
-    `smallest cap ${smallest.capPx.toFixed(0)} px ("${smallest.text}"); the rule asks ${minCapPx.toFixed(0)} px`);
-```
+`Verify.legibility(paper)` on the 1920 × 1080 slide holds every line to it, in capital height: an "H" of the line's own
+face at its size, so a face with short capitals needs a larger size. The footnote source line is the teacher's: mark it
+`data-print-exempt="legibility"` (`paper.text(…).attr({ 'data-print-exempt': 'legibility' })`) and it is listed as exempt
+rather than measured. Nothing else may be exempt.
 
 **It asks for large type**, about 60 px of capital height at 1080p in a classroom: a projected panel holds a few words
 and a picture, and the handout and the phone screens carry the rest.

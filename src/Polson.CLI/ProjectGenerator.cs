@@ -497,9 +497,13 @@ internal static class ProjectGenerator
                     new Dictionary<string, string> { ["DEADLINE_MINUTES"] = deadline.ToString() })
                 : string.Empty,
 
-            // Nobody will answer: the agent decides where the workflow would ask, and records each decision as the
-            // question it replaced. After the deadline so it reads as the last word on how to work, and it says it wins.
-            ["AUTO"] = opts.Auto ? Render("_shared", "auto.md", []) : string.Empty,
+            // How the director takes part, when it differs from being asked at the workflow's questions. `--auto`:
+            // nobody will answer, so the agent decides and records each decision as the question it replaced.
+            // `--review`: the plan is put to the director before anything is made. After the deadline so it reads
+            // as the last word on how to work. The two cannot both hold, and autonomy wins: nobody is there to review.
+            ["AUTO"] = opts.Auto ? Render("_shared", "auto.md", [])
+                : opts.Review ? Render("_shared", "review.md", [])
+                : string.Empty,
 
             // The techniques the director requested or denied for this production (`--request`, `--deny`): an option
             // becomes an instruction for this production only, and a default can be taken away. Empty when none.
@@ -520,7 +524,7 @@ internal static class ProjectGenerator
         }
 
         WriteText(dir, ".gitignore", GitIgnore(orchestratable));
-        WriteJson(dir, "project.json", ProjectManifest(id, workflow, type, sdk, profile, createdUtc, orchestratable, deadline, opts.Test, opts.Auto, techniques));
+        WriteJson(dir, "project.json", ProjectManifest(id, workflow, type, sdk, profile, createdUtc, orchestratable, deadline, opts.Test, opts.Auto, techniques, opts.Review && !opts.Auto));
 
         // Roles, checklists, anything else the workflow ships. Rendered like the rest, so they can
         // carry the same tokens.
@@ -909,7 +913,7 @@ internal static class ProjectGenerator
     /// and a desktop host neither writes nor reads it.
     /// </remarks>
     static object ProjectManifest(string id, string workflow, string type, string sdk, string profile, string createdUtc, bool orchestratable, int deadlineMinutes, bool test, bool auto = false,
-        Techniques.Choices? techniques = null)
+        Techniques.Choices? techniques = null, bool review = false)
     {
         // An ordered dictionary rather than an anonymous type: the optional fields would otherwise
         // need one shape per combination of them, and the order here is the order on disk.
@@ -932,6 +936,10 @@ internal static class ProjectGenerator
 
         // Only when true, like `test`. Read by the ADK runtime, which then gives the agent no `ask_director`.
         if (auto) manifest["auto"] = true;
+
+        // Only when true, like `auto`: the plan is put to the director before the work (`--review`). Read by the
+        // studio, which says so on the request page.
+        if (review) manifest["review"] = true;
 
         // Only when the director chose any, like `test`: `{ request, deny }`, read back by `polson report` to check the run.
         if (techniques is not null && Techniques.ToManifest(techniques) is { } chosen) manifest["techniques"] = chosen;

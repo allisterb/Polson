@@ -328,6 +328,9 @@ DELIVERABLES: tuple[tuple[str, str, str], ...] = (
     # The concept presentation (Manual 29 §8): the ideas weighed before any was made, each with its evidence and its
     # drawbacks, and the recommendation. After the brief, because it is the step between what was asked and what was made.
     ("concepts.md", "Concepts", "the concepts weighed, each with its evidence and drawbacks, and why one was chosen"),
+    # The plan review's (`--review`, `_shared/review.md`): the plan put to the director before the work, as they
+    # approved or edited it and as the work then kept it. After the concepts, because it is the plan they led to.
+    ("producer_notes.md", "Producer notes", "the plan, beat by beat, as put to you before the work and as you left it"),
     # A motion run's story in words and its creative borders (Manual 25 §13b–c), read before the film.
     ("treatment.md", "Treatment", "the film's story in words, as the client reads it before seeing anything"),
     ("dos.md", "Dos and don'ts", "the creative borders: what belongs in the film and what does not, and which were measured"),
@@ -597,8 +600,14 @@ def create_app(root: Path | None = None, registry: Registry | None = None,
                      question: str = Form(...),
                      text: str = Form(""),
                      option: str = Form(""),
-                     skip: str = Form("")) -> JSONResponse:
+                     skip: str = Form(""),
+                     edited: str = Form(""),
+                     document: str = Form("")) -> JSONResponse:
         """Answers a question the agent asked.
+
+        `edited` with `document` carries the director's version of a text put with the question (`attach`, the plan
+        review). Only then is it passed on: the Antigravity director takes no such field, and none of its questions
+        carries a file.
 
         A refusal here is `409`, not `404`: the question existed, and it has been settled — usually
         because it timed out while nobody was looking, or another watcher answered first. Telling
@@ -611,6 +620,10 @@ def create_app(root: Path | None = None, registry: Registry | None = None,
             reply["selected"] = [option]
         if text.strip():
             reply["text"] = text
+        if edited and document.strip():
+            if len(document) > MAX_EDITED:
+                raise HTTPException(status_code=413, detail=f"That edit is over {MAX_EDITED:,} characters.")
+            reply["edited"] = document
 
         if not run.answer(question, **reply):
             raise HTTPException(
@@ -889,6 +902,10 @@ def create_app(root: Path | None = None, registry: Registry | None = None,
 #: An interjection is a sentence, not a brief. Longer direction belongs in the brief, which is
 #: sanitised on the way in; this reaches a running agent directly, so it stays short.
 MAX_INTERJECTION = 2000
+
+#: The longest edit of a reviewed text that is taken: twice what the agent may attach (`adk_agent.ask.MAX_ATTACHED`), so
+#: a director can add to the notes but not paste a book into a running agent's working file.
+MAX_EDITED = 120_000
 
 
 def deliverable_text(run: Run, name: str) -> str:

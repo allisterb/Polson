@@ -469,6 +469,36 @@
       });
       opts.appendChild(b);
     });
+    // A file put with the question (`attach`): the plan review's producer notes, or a render. Shown as the record has it,
+    // which is what was put to the director; a text can be edited in place, and the edit goes back with the answer.
+    var editor = null;
+    if (e.attach) {
+      var doc = el('div', 'ps-q-doc');
+      var head = el('div', 'ps-q-doc-head');
+      head.appendChild(el('span', 'ps-q-doc-name', e.attach));
+      doc.appendChild(head);
+      if (e.attachKind === 'image') {
+        var pic = el('img', 'ps-q-doc-pic'); pic.alt = e.attach; pic.src = artifactUrl(e.attach);
+        doc.appendChild(pic);
+      } else {
+        var view = el('div', 'ps-q-doc-body fr-md'); view.innerHTML = window.PolsonRecord.markdown(e.document || '');
+        doc.appendChild(view);
+        if (answerable) {
+          editor = el('textarea', 'ps-q-doc-edit'); editor.value = e.document || ''; editor.hidden = true; editor.rows = 18;
+          editor.setAttribute('aria-label', 'Edit ' + e.attach);
+          var toggle = el('button', 'ps-btn ps-btn-quiet', 'Edit'); toggle.type = 'button';
+          toggle.addEventListener('click', function () {
+            var editing = editor.hidden;
+            if (!editing) view.innerHTML = window.PolsonRecord.markdown(editor.value);
+            editor.hidden = !editing; view.hidden = editing; toggle.textContent = editing ? 'Preview' : 'Edit';
+            if (editing) editor.focus();
+          });
+          head.appendChild(toggle);
+          doc.appendChild(editor);
+        }
+      }
+      card.appendChild(doc);
+    }
     card.appendChild(opts);
 
     // A studio watching another host's run cannot settle its questions: show the question, not a button that fails.
@@ -487,12 +517,17 @@
     var send = el('button', 'ps-btn ps-btn-primary', 'Send answer'); send.type = 'button';
     foot.appendChild(skip); foot.appendChild(send); card.appendChild(foot);
 
+    // Line ends aside, as the tool compares them: a textarea sends \r\n.
+    function same(a, b) { return String(a || '').replace(/\r\n?/g, '\n').trim() === String(b || '').replace(/\r\n?/g, '\n').trim(); }
     function reply(skipped) {
       var body = new URLSearchParams({ question: e.id });
+      // An edit is an answer by itself: what the director wants is in the file.
+      var edited = !skipped && editor && editor.value.trim() && !same(editor.value, e.document);
       if (skipped) body.set('skip', '1');
       if (!skipped && choice) body.set('option', choice);
       if (!skipped && own.value.trim()) body.set('text', own.value.trim());
-      if (!skipped && !choice && !own.value.trim()) { own.focus(); return; }
+      if (edited) { body.set('edited', '1'); body.set('document', editor.value); }
+      if (!skipped && !choice && !own.value.trim() && !edited) { own.focus(); return; }
       send.disabled = skip.disabled = true;
       fetch(base + '/runs/' + encodeURIComponent(run) + '/answer', { method: 'POST', body: body })
         .then(function (r) {
@@ -1283,6 +1318,7 @@
     'check': function (e) { row(e.passed || e.accepted ? 'check' : 'failed', 'Checked', e.ts, R.detail('check', e), 'is-clamped'); },
     'question.open': function (e) {
       var b = el('span'); b.appendChild(line(e.text || 'A question for you'));
+      if (e.attach) b.appendChild(line('With ' + e.attach, 'fr-spec'));
       if ((e.options || []).length) {
         var ul = el('ul', 'fr-log-options');
         e.options.forEach(function (o) { ul.appendChild(el('li', null, String(o).replace(/^\s*\(recommended\)\s*/i, ''))); });
@@ -1292,7 +1328,7 @@
     },
     'answer': function (e) {
       var said = e.skipped ? 'You let the agent choose.' : (e.text || (e.selected || []).join(', ') || 'You answered.');
-      row('you', 'You', e.ts, said);
+      row('you', e.edited ? 'You edited' : 'You', e.ts, said);
     },
     'question.closed': function (e) { if (e.reason === 'timeout') row('you', 'No answer', e.ts, 'The question timed out, so the agent chose for itself.'); },
     // The first message, before the agent has done anything, is the opening the studio sends to start the run

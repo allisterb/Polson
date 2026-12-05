@@ -906,8 +906,11 @@ def check(name: str, workflow: str, kind: str, brief: str, deadline: str = "",
 async def commission(app: FastAPI, name: str, workflow: str, brief: str, kind: str = "",
                      deadline: str = "", documents: list[Path] | tuple[Path, ...] = (),
                      start: bool = True, auto: bool = False,
-                     request: list[str] | tuple[str, ...] = (), deny: list[str] | tuple[str, ...] = ()) -> str | None:
+                     request: list[str] | tuple[str, ...] = (), deny: list[str] | tuple[str, ...] = (),
+                     review: bool = False) -> str | None:
     """Makes the project and, with `start`, sets the agent working on it. Raises `Refused`.
+
+    `review` puts the agent's plan to the director before the work (`--review`); `auto` wins over it.
 
     Returns the studio's page for the run when one was started and a studio is mounted to watch it,
     else None. `documents` are files already staged and checked by the caller; `create` copies them
@@ -919,7 +922,7 @@ async def commission(app: FastAPI, name: str, workflow: str, brief: str, kind: s
     try:
         create(name, workflow=workflow, prompt=brief, type_=kind or None, deadline=minutes,
                documents=[str(p) for p in documents] or None, budget_tokens=token_budget(workflow, brief, kind),
-               auto=auto, request=list(request), deny=list(deny))
+               auto=auto, request=list(request), deny=list(deny), review=review and not auto)
     except GenerateError as exc:
         raise Refused(400, str(exc)) from exc
 
@@ -1012,9 +1015,10 @@ class Commissioner:
 
     async def commission(self, name: str, workflow: str, kind: str, brief: str,
                          documents: list[Path], auto: bool = False,
-                         request: list[str] | tuple[str, ...] = (), deny: list[str] | tuple[str, ...] = ()) -> str | None:
+                         request: list[str] | tuple[str, ...] = (), deny: list[str] | tuple[str, ...] = (),
+                         review: bool = False) -> str | None:
         return await commission(self.app, name, workflow, brief, kind, documents=documents, start=True, auto=auto,
-                                request=request, deny=deny)
+                                request=request, deny=deny, review=review)
 
 
 #: `POST /requests` — the studio's composer, which commissions through `Commissioner` and so meets
@@ -1211,6 +1215,11 @@ FORM = """<!doctype html>
     Decide everything &mdash; the agent asks nothing, and lists its decisions for you to review afterwards
   </label>
 
+  <label style="font-weight:400; margin-top:.4rem">
+    <input type="checkbox" name="review" value="1" style="width:auto; margin-right:.4rem">
+    Show me the plan first &mdash; the agent puts its producer notes to you before making anything
+  </label>
+
   <p class="note">If this host restarts while your project is running, the run stops and you will
      need to start it again. <b>The work it had already done is kept</b> &mdash; the project comes
      back under <b>Archived projects</b> in the studio, with its renders, its scripts and its
@@ -1350,6 +1359,7 @@ def mount(app: FastAPI) -> None:
         document: UploadFile | None = File(None),
         start: str = Form(""),
         auto: str = Form(""),
+        review: str = Form(""),
     ):
         """Creates a project, stages the upload into its `documents/`, opens the console on it."""
         name, kind = name.strip(), kind.strip()
@@ -1373,7 +1383,7 @@ def mount(app: FastAPI) -> None:
                 staged.append(await stage_upload(document, scratch))
 
             watching = await commission(request_app, name, workflow, brief, kind, deadline,
-                                        documents=staged, start=bool(start), auto=bool(auto))
+                                        documents=staged, start=bool(start), auto=bool(auto), review=bool(review))
         except Refused as exc:
             raise HTTPException(exc.status, str(exc)) from exc
         finally:

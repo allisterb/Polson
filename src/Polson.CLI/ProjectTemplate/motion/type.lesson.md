@@ -255,29 +255,22 @@ domain) — **at least 16 mm of capital height up to 1830 mm (6 ft) away, plus 3
 is a rule for signs, cited here as the best public rule of thumb for size, not as compliance: say exactly that in
 `direction.md`.
 
+**The studio measures it, not you.** `Verify.legibility(comp)` reads the room from the brief, measures every text the film
+shows on the frame — its capital height at the largest it is held, group scales and the camera counted — and records its
+own check; `Verify.film` runs it again at delivery. The source line and the end card's small print are exempt when their
+`desc` begins `'source'` or `'small print'`. `Stage.check` refuses a back-row claim of your own.
+
 ```javascript
-// From the brief's "Shown on" line: the projected picture's width and the back row's distance, in metres.
-const ROOM = { screenWidthM: 2.5, backRowM: 8 }, FRAME_W = 1920;   // the composition's width in pixels
-const pxPerMm = FRAME_W / (ROOM.screenWidthM * 1000);
-const feet = ROOM.backRowM * 1000 / 304.8;
-const minCapPx = (16 + Math.max(0, feet - 6) * 3.175) * pxPerMm;
-// Cap height as a share of the font size: the ink of an "H", measured per face (faces differ by up to a fifth).
-const capShare = (family, weight = 'normal') => {
-    const x = createCanvas(10, 10).getContext('2d');
-    x.font = `${weight} 100px ${family}`;
-    return x.measureText('H').actualBoundingBoxAscent / 100;
-};
-// READ: every line the class must read, as set — { text, size, family, weight } — kept beside the code that sets it.
-const caps = READ.map(l => ({ text: l.text, px: l.size * capShare(l.family, l.weight) }));
-const smallest = caps.reduce((a, b) => (b.px < a.px ? b : a));
-Stage.check('every line the class reads is legible from the back row', smallest.px >= minCapPx,
-    `smallest cap ${smallest.px.toFixed(0)} px ("${smallest.text}"); the rule asks ${minCapPx.toFixed(0)} px at ` +
-    `${ROOM.backRowM} m from a ${ROOM.screenWidthM} m picture`);
+// Once the scenes are built, before any key is polished: the rule, and every line under it.
+const legible = Verify.legibility(comp);
+log(legible.summary);                       // e.g. "3 of 41 lines the class reads are below 62 px of capital height…"
+for (const s of legible.small) log(`${s.cap.toFixed(0)} px  ${s.text}`);
 ```
 
 **It asks for large type, and that is the point**: about 60 px of capital height in a classroom at 1080p. A scene that
 cannot hold its words at that size is carrying too many: split it into two scenes, or move words from the screen to the
 voice. Never shrink below the rule to fit; if the design truly cannot meet it, the check fails and `direction.md` says why.
+Write the sizes you actually set in `direction.md`: the measured smallest, not a size you meant to use.
 
 ### The order of work
 

@@ -6,7 +6,8 @@ rem   tools\adk-studio-stop.cmd [port]             to stop it (or Ctrl+C here, w
 rem
 rem The checks and defaults are in src\adk_agent\serve.py, which this only calls: <projects-dir> is required and
 rem must exist (usually ..\PolsonRuns), the port is 8010 unless given, and POLSON_BUDGET_TOKENS defaults to
-rem 2000000. Set POLSON_ASK_SECONDS to change how long a question waits (120 s by default).
+rem 2000000. Set POLSON_ASK_SECONDS to change how long a question waits (120 s by default), and
+rem POLSON_REVIEW_SECONDS how long a plan review waits (300 s; raise POLSON_MAX_CREDIT_SECONDS with it).
 setlocal
 for %%I in ("%~dp0..") do set "ROOT=%%~fI"
 set "PY=%ROOT%\python-adk\Scripts\python.exe"

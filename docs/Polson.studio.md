@@ -829,6 +829,21 @@ for (const s of v.strays) log(`stray ${s.n}: read "${s.read}" at ${s.at} s — l
 
 **A delivered film is measured against the brief's sizes.** When the film is named `final*` or `output*` and `brief.md` has a `- Sizes:` line, the encoded file's frame size is compared with the sizes it names. A film at none of them is named in `v.summary` (*`artifacts/final_a.mp4 is 1280 × 720 px, and the brief asks for 1920 × 1080`*): build the composition at the brief's size and encode again. Draft small; deliver at size. The size is recorded as a `check` of its own, `Delivered size of <film>: one the brief asks for`, apart from the read-back, whose `passed` is about the text. `Stage.check` refuses that claim too.
 
+**Type is measured for where it is read.** `Verify.legibility(source, { name? })` takes a film's composition, or a still's canvas, context or paper, after everything is drawn. It holds every line to one rule:
+- **A film, and a 1920 × 1080 slide:** the room the brief's `- Shown on:` line names (`Classroom: 2.5 m screen, back row 8 m`), in capital height. The rule is the 2010 ADA Standards' Table 703.5.5, 16 mm up to 6 ft plus 3.175 mm a foot beyond, in pixels of a picture that wide. Capital height is an "H" of the line's own face at its size. A film's texts are measured at the largest each is held (`comp.texts()`' `cap`), so a line that scales in is judged at rest.
+- **A phone screen (1080 × 1920):** a floor of 34 px of type size, every line.
+- **An A4 or Letter page at 300 dpi (2480 × 3508, 2550 × 3300):** a floor of 38 px, every line.
+
+The teacher's lines are exempt from the room rule: a film text whose `desc` begins `'source'` or `'small print'`, or a paper element marked `data-print-exempt="legibility"`. A still of another size, or no room in the brief, is not measured: `passed` is null and nothing is recorded.
+
+It returns `{ passed, measure, rule, room, smallest, small, exempt, summary }`, with `small` as `[{ text, cap }]` or `[{ text, size }]` as `measure` says. It records its own `check`, `Measured legibility of <name>: every line is large enough where it is read`. `Verify.film` runs it again at delivery, and in a lesson project so does `Verify.image`. `Stage.check` refuses that claim, any claim *legible from the back row*, and in a lesson a claim that *every line … is N px or larger*: one run wrote its own as `… || true`, and recorded a pass over 21 px type against 62.
+
+```js
+const legible = Verify.legibility(comp);            // or a paper: Verify.legibility(paper, { name: 'final_a4' })
+log(legible.summary);
+for (const s of legible.small) log(`${(s.cap ?? s.size).toFixed(0)} px  ${s.text}`);
+```
+
 **A read-back that read nothing fails**: a piece that set no text, read by a reader that saw none, has been compared with nothing. Pass the canvas or paper the piece was drawn on, after everything is drawn.
 
 **The check records its own verdict.** Each run of it, and each stray settled, records a judged `check` with the claim `Read-back of <film or image>: every text has a source and was read as set` and `v.summary` as its detail. `Stage.check` refuses a claim beginning `Read-back of`. In an infographic or lesson graphic project, the server also records every `final*` still it writes as `Read-back of <file>: the delivered render was read back`: it passes only when the script that wrote it ran `Verify.image` on a still of the same size. Do not write a verdict for it: a live run dropped its `Verify.image` call and wrote the claim as passed, over a check that had failed.

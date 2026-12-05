@@ -36,6 +36,10 @@ internal static class ClientWords
     /// <summary>Whether the project's workflow ends on a <c>Verify.image</c> read-back of every final: the infographics, the lesson graphic among them.</summary>
     public static bool ReadsBack(string? projectRoot) => Manifest(projectRoot) is ("vector_infographic" or "infographic", _);
 
+    /// <summary>Whether it is a lesson, a film or a graphic (type <c>lesson</c> or <c>lesson.*</c>), whose legibility <c>Verify</c> measures.</summary>
+    public static bool IsLesson(string? projectRoot) =>
+        Manifest(projectRoot).Type is { } t && (t == "lesson" || t.StartsWith("lesson.", StringComparison.Ordinal));
+
     /// <summary>What a store sign's failed check says to do.</summary>
     public static string SignDetail(string[] foreign) =>
         $"not in the brief: {List(foreign)}. A store sign carries the store's name, what it sells and the brief's message, each "

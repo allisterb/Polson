@@ -732,9 +732,9 @@ class FrontRoutingTests(unittest.TestCase):
         """Stands in for the CLI: writes a project directory and keeps the brief it was handed."""
         handed = {}
 
-        async def create(root, project_id, workflow, kind, brief, auto=False, request=(), deny=()):
+        async def create(root, project_id, workflow, kind, brief, auto=False, request=(), deny=(), review=False):
             handed.update(project_id=project_id, workflow=workflow, kind=kind, brief=brief, auto=auto,
-                          request=list(request), deny=list(deny))
+                          request=list(request), deny=list(deny), review=review)
             return project_dir(root, project_id, workflow=workflow)
         return handed, mock.patch.object(projects, "create", create)
 
@@ -1127,10 +1127,10 @@ class FakeCommissioner:
     def free_name(self, title: str) -> str:
         return catalogue.slugify(title).replace("-", "_")
 
-    async def commission(self, name, workflow, kind, brief, documents, auto=False, request=(), deny=()):
+    async def commission(self, name, workflow, kind, brief, documents, auto=False, request=(), deny=(), review=False):
         if self.refuse is not None:
             raise self.refuse
-        self.made.append({"name": name, "workflow": workflow, "kind": kind, "brief": brief, "auto": auto,
+        self.made.append({"name": name, "workflow": workflow, "kind": kind, "brief": brief, "auto": auto, "review": review,
                           "request": list(request), "deny": list(deny),
                           "documents": [Path(d).name for d in documents],
                           "contents": [Path(d).read_bytes() for d in documents]})
@@ -1344,6 +1344,17 @@ class CommissionedComposerTests(unittest.TestCase):
         page = self.client.get("/compose/film-trailer").text
         self.assertIn('name="auto" value="1"', page)
         self.assertIn('name="auto" value="" checked', page)
+
+    def test_show_me_the_plan_first_commissions_a_reviewed_run(self):
+        """The plan review is its own choice, not autonomy: the agent asks, and puts its plan to the director first."""
+        reply = self.client.post("/requests", data=self.trailer("film-trailer", auto="review"), follow_redirects=False)
+        self.assertEqual(reply.status_code, 303, reply.text[:300])
+        made = self.commissioner.made[0]
+        self.assertTrue(made["review"])
+        self.assertFalse(made["auto"])
+        page = self.client.get("/compose/film-trailer").text
+        self.assertIn('name="auto" value="review"', page)
+        self.assertIn("Show me the plan first", page)
 
     def test_design_choices_are_commissioned_on_this_host_too(self):
         data = self.trailer("product-ad", **{"tech_alternative-grid": "request", "tech_mystery-reveal": "deny"})

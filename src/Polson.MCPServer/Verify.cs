@@ -197,8 +197,160 @@ public sealed partial class VerifyToolkit
                 ["claim"] = LengthClaim(videoPath), ["passed"] = l.Fits, ["by"] = "verify",
                 ["detail"] = $"{l.Seconds:0.#} s; the brief asks for {l.Said}.",
             });
+        if (AskedRoom(projectRoot) is not null) FilmLegibility(comp, videoPath);
         return check;
     }
+
+    /// <summary>
+    /// Whether every line is large enough where the piece is read: <c>{ passed, measure, rule, room, smallest, small,
+    /// exempt, summary }</c>, recorded as its own check. <paramref name="source"/> is a film's composition, or a canvas, its
+    /// context or a paper; <paramref name="options"/> is <c>{ name? }</c>, what the check calls the piece.
+    /// <list type="bullet">
+    /// <item>A film, and a still 1920 × 1080 (a projected slide), are held to the room the brief's <c>- Shown on:</c> line
+    /// names: the 2010 ADA Standards' Table 703.5.5 in capital height, for a picture that wide. A film's texts are measured
+    /// on the frame at the largest each is held (<c>comp.texts()</c>' <c>cap</c>).</item>
+    /// <item>A phone screen (1080 × 1920) and an A4 or Letter page at 300 dpi are held to their floors in type size: 34 px
+    /// and 38 px, every line.</item>
+    /// </list>
+    /// A line is the teacher's and exempt from the room rule when a film text's <c>desc</c> begins <c>'source'</c> or
+    /// <c>'small print'</c>, or a paper's element carries <c>data-print-exempt="legibility"</c>. Anything else — a still of
+    /// another size, or no room in the brief — is not measured, and <c>passed</c> is null.
+    /// </summary>
+    /// <remarks>
+    /// set_notation_review (2026-12-04) wrote this check itself as <c>smallest.px &gt;= minCapPx || true</c>, and recorded a
+    /// pass over a 21 px line against the 62 px the room asks; its direction.md claimed 90 px type. So the measuring and the
+    /// verdict are the check's: <c>Stage.check</c> refuses the claim.
+    /// </remarks>
+    public Dictionary<string, object?> Legibility(object source, object? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var film = source is MotionComposition;
+        var o = JsInterop.AsDict(options);
+        var name = film ? "the film" : "image";
+        if (o is not null)
+            foreach (var key in o.Keys.Cast<object>().Select(k => k.ToString()!))
+                name = key == "name" ? o[key]?.ToString()?.Trim() is { Length: > 0 } n ? n : name
+                    : throw new ArgumentException($"Verify.legibility's options are {{ name }}; '{key}' is not one.");
+        if (source is MotionComposition comp) return FilmLegibility(comp, name);
+        if (source is not (SkiaCanvas or CanvasRenderingContext2D or SnapPaper))
+            throw new ArgumentException("Verify.legibility measures a film's composition, or a still's canvas, its context or its paper, after everything is drawn.");
+        return StillLegibility(Still.Of(source), name);
+    }
+
+    /// <summary>A film against the brief's room, recorded; unmeasured with no room.</summary>
+    private Dictionary<string, object?> FilmLegibility(MotionComposition comp, string name)
+    {
+        if (AskedRoom(projectRoot) is not { } room) return Unmeasured(NoRoom);
+        var shown = comp.Texts().OfType<Dictionary<string, object?>>().Where(t => t["from"] is not null && t["cap"] is double);
+        static bool Exempt(Dictionary<string, object?> t) => t["desc"] is string d
+            && (d.TrimStart().StartsWith("source", StringComparison.OrdinalIgnoreCase) || d.TrimStart().StartsWith("small print", StringComparison.OrdinalIgnoreCase));
+        return Judged(name, [.. shown.Select(t => ((string)t["text"]!, (double)t["cap"]!, Exempt(t)))], RoomRule(room, comp.Width), "cap",
+            RoomWords(room, comp.Width), room, "Set them larger, or move words to the voice and split the scene; never shrink below the rule.");
+    }
+
+    /// <summary>A still against the rule for its size, recorded; unmeasured for a size with none, or a slide with no room.</summary>
+    private Dictionary<string, object?> StillLegibility(Still still, string name)
+    {
+        var page = SKRect.Create(0, 0, still.Width, still.Height);
+        var on = still.Lines.Where(l => l.Box.IntersectsWith(page) && FilmReadBack.Normal(l.Text).Length > 0).ToArray();
+        var floor = StillFloor(still.Width, still.Height);
+        if (floor is { } f)
+            return Judged(name, [.. on.Select(l => (l.Text, (double)l.Size, false))], f.Px, "size",
+                $"the {f.Px:0} px floor of type for {f.What}, {still.Width} px wide", null,
+                "Set them larger; a size that cannot hold its words splits the panel or moves words to the teacher's notes, never shrinks the type.");
+        if ((still.Width, still.Height) != Projected) return Unmeasured($"No rule is set for a still {still.Width} × {still.Height}: "
+            + "the floors are for phone screens (1080 × 1920) and A4 or Letter pages at 300 dpi, and the room is for a projected slide (1920 × 1080).");
+        if (AskedRoom(projectRoot) is not { } room) return Unmeasured(NoRoom);
+        return Judged(name, [.. on.Select(l => (l.Text, (double)(l.Cap ?? l.Size * 0.7f), l.Exempt))], RoomRule(room, still.Width), "cap",
+            RoomWords(room, still.Width), room, "Set them larger; a projected panel holds a few words and a picture, and the handout carries the rest.");
+    }
+
+    /// <summary>A phone screen's and a 300-dpi page's floor of type size, in that size's own pixels; null for any other size.</summary>
+    internal static (double Px, string What)? StillFloor(int width, int height) => (width, height) switch
+    {
+        (1080, 1920) => (34, "a phone screen"),
+        (2480, 3508) => (38, "an A4 page at 300 dpi"),
+        (2550, 3300) => (38, "a Letter page at 300 dpi"),
+        _ => null,
+    };
+
+    /// <summary>A projected slide's size: the one still the room rule applies to.</summary>
+    private static readonly (int, int) Projected = (1920, 1080);
+
+    private const string NoRoom = "The brief's \"Shown on\" line names no room (the piece is seen up close, or it does not say), so there is no back row to measure for.";
+
+    /// <summary>16 mm of capital height to 6 ft, and 3.175 mm for each foot beyond; in pixels of a picture <paramref name="width"/> wide.</summary>
+    private static double RoomRule((double ScreenM, double BackRowM, string Said) room, int width) =>
+        (16 + Math.Max(0, room.BackRowM * 1000 / 304.8 - 6) * 3.175) * width / (room.ScreenM * 1000);
+
+    private static string RoomWords((double ScreenM, double BackRowM, string Said) room, int width) =>
+        $"{RoomRule(room, width):0} px of capital height, the rule at {room.BackRowM:0.#} m from a {room.ScreenM:0.#} m picture {width} px wide";
+
+    /// <summary>Lines held to a rule, the verdict recorded as the check's own.</summary>
+    /// <param name="measure"><c>'cap'</c> for capital height, <c>'size'</c> for type size.</param>
+    private Dictionary<string, object?> Judged(string name, (string Text, double Px, bool Exempt)[] lines, double rule, string measure,
+        string where, (double ScreenM, double BackRowM, string Said)? room, string advice)
+    {
+        var read = lines.Where(l => !l.Exempt).ToArray();
+        var exempt = lines.Where(l => l.Exempt).Select(l => l.Text).Distinct().ToArray();
+        // Half a pixel of slack: a line set exactly at the rule rounds either way.
+        var small = read.Where(r => r.Px < rule - 0.5).GroupBy(r => r.Text).Select(g => g.MinBy(r => r.Px)).OrderBy(r => r.Px).ToArray();
+        var smallest = read.Length == 0 ? default : read.MinBy(r => r.Px);
+        var summary = read.Length == 0 ? $"No line to measure against {where}."
+            : small.Length == 0 ? $"All {read.Length} lines reach {where}; the smallest is {smallest.Px:0} px (\"{Clip(smallest.Text)}\")."
+            : $"{small.Length} of {read.Length} lines are below {where}: "
+                + string.Join(", ", small.Take(MaxSmall).Select(s => $"\"{Clip(s.Text)}\" {s.Px:0} px")) + (small.Length > MaxSmall ? $", and {small.Length - MaxSmall} more" : "")
+                + $". {advice}";
+        if (exempt.Length > 0) summary += $" {exempt.Length} exempt as the teacher's (source lines, small print).";
+        var passed = read.Length > 0 && small.Length == 0;
+        record?.Invoke("check", new Dictionary<string, object?>
+        {
+            ["claim"] = LegibilityClaim(name), ["passed"] = passed, ["by"] = "verify", ["detail"] = summary,
+        });
+        return new()
+        {
+            ["passed"] = passed,
+            ["measure"] = measure,
+            ["rule"] = Math.Round(rule, 1),
+            ["room"] = room is { } r ? new Dictionary<string, object?> { ["screen"] = r.ScreenM, ["backRow"] = r.BackRowM, ["said"] = r.Said } : null,
+            ["smallest"] = read.Length == 0 ? null : new Dictionary<string, object?> { ["text"] = smallest.Text, [measure] = Math.Round(smallest.Px, 1) },
+            ["small"] = small.Select(s => (object?)new Dictionary<string, object?> { ["text"] = s.Text, [measure] = Math.Round(s.Px, 1) }).ToArray(),
+            ["exempt"] = exempt,
+            ["summary"] = summary,
+        };
+
+        static string Clip(string s) => s.Length <= 40 ? s : s[..39] + "…";
+    }
+
+    /// <summary>Nothing to measure: <c>passed</c> null, and nothing recorded.</summary>
+    private static Dictionary<string, object?> Unmeasured(string why) => new()
+    {
+        ["passed"] = null, ["measure"] = null, ["rule"] = null, ["room"] = null, ["smallest"] = null,
+        ["small"] = Array.Empty<object?>(), ["exempt"] = Array.Empty<string>(), ["summary"] = why,
+    };
+
+    /// <summary>The name in <c>data-print-exempt</c> that excuses a paper's line from the room rule: the teacher's source line.</summary>
+    internal const string LegibilityExemption = "legibility";
+
+    /// <summary>The lines a failing legibility check names before it counts the rest.</summary>
+    private const int MaxSmall = 8;
+
+    /// <summary>
+    /// The room the brief's <c>- Shown on:</c> line names — <c>Classroom: 2.5 m screen, back row 8 m</c>, as the composer
+    /// writes it — as the picture's width and the back row's distance in metres; null for none, or for <c>Up close</c>.
+    /// </summary>
+    internal static (double ScreenM, double BackRowM, string Said)? AskedRoom(string? projectRoot)
+    {
+        var brief = projectRoot is null ? null : Path.Combine(projectRoot, "brief.md");
+        if (brief is null || !File.Exists(brief)) return null;
+        var line = File.ReadLines(brief).FirstOrDefault(l => l.TrimStart().StartsWith("- Shown on:", StringComparison.OrdinalIgnoreCase));
+        if (line is null || ShownOnRoom().Match(line) is not { Success: true } m) return null;
+        var (screen, back) = (double.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), double.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture));
+        return screen > 0 && back > 0 ? (screen, back, line.Trim()["- Shown on:".Length..].Trim()) : null;
+    }
+
+    [GeneratedRegex(@"(\d+(?:\.\d+)?)\s*m\s+screen\b.*?\bback\s+row\s+(\d+(?:\.\d+)?)\s*m\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ShownOnRoom();
 
     /// <summary>
     /// A still checked the same way: every line of text <paramref name="source"/> drew (a canvas, its context, or a paper),
@@ -290,6 +442,8 @@ public sealed partial class VerifyToolkit
         }
 
         await Attest(items, stated, t => sources.Wholly(t, computed, scale));
+        // A lesson graphic's sizes have floors, and its slide a room: measured with every read-back, as a film's are.
+        if (ClientWords.IsLesson(projectRoot)) StillLegibility(still, name);
         return Hold(new ImageCheck(imagePath, still.Kind, still.Width, still.Height, items, strays, answer.Provenance?.Model, answer.Provenance?.Endpoint)
             { Hash = Hash(full), Ignored = ignored, UnreadableScripts = Scripts, Execution = execution });
     }
@@ -537,6 +691,11 @@ public sealed partial class VerifyToolkit
     internal static string LengthClaim(string name) => $"{LengthPrefix}{name}: the length the brief asks for";
 
     internal const string LengthPrefix = "Delivered length of ";
+
+    /// <summary>The claim a legibility check records: reserved for <c>Verify</c>; <c>Stage.check</c> refuses it.</summary>
+    internal static string LegibilityClaim(string name) => $"{LegibilityPrefix}{name}: every line is large enough where it is read";
+
+    internal const string LegibilityPrefix = "Measured legibility of ";
 
     /// <summary>
     /// The film's frame size and length against the brief's <c>- Sizes:</c> and <c>- Duration:</c>, when it is a deliverable
@@ -865,7 +1024,7 @@ public sealed partial class VerifyToolkit
 
     #region Types
     /// <summary>One line of text as drawn on a still, in the read image's pixels.</summary>
-    private sealed record Placed(string Text, SKRect Box, float Size);
+    private sealed record Placed(string Text, SKRect Box, float Size, float? Cap = null, bool Exempt = false);
 
     /// <summary>A still to check: its lines as drawn and its pixels, from a canvas, its context, or a paper.</summary>
     private sealed class Still
@@ -899,7 +1058,7 @@ public sealed partial class VerifyToolkit
         private static Still FromCanvas(SkiaCanvas c) => new()
         {
             Kind = "canvas", Width = c.Width, Height = c.Height,
-            Lines = [.. c.DrawnText.Select(l => new Placed(l.Words, l.Bounds, l.SizePaper))],
+            Lines = [.. c.DrawnText.Select(l => new Placed(l.Words, l.Bounds, l.SizePaper, l.CapPaper))],
             Pixels = () => c.SkBitmap.Copy(),
         };
 
@@ -914,7 +1073,8 @@ public sealed partial class VerifyToolkit
             {
                 Kind = "paper", Width = w, Height = h,
                 Lines = [.. PosterTypeAudit.Lines(document).Select(l => new Placed(l.Words,
-                    SKRect.Create((l.Bounds.Left - page.Left) * sx, (l.Bounds.Top - page.Top) * sy, l.Bounds.Width * sx, l.Bounds.Height * sy), l.SizePaper * sy))],
+                    SKRect.Create((l.Bounds.Left - page.Left) * sx, (l.Bounds.Top - page.Top) * sy, l.Bounds.Width * sx, l.Bounds.Height * sy), l.SizePaper * sy,
+                    l.CapPaper * sy, l.Exempt.Contains(LegibilityExemption)))],
                 Pixels = () => SKBitmap.Decode(p.ToImageBytes(w, h, "png", 100)),
             };
         }

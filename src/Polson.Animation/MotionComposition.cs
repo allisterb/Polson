@@ -890,10 +890,12 @@ public sealed class MotionComposition : MotionLayerList
 
     #region Methods
     /// <summary>
-    /// Every text the film shows and when: <c>[{ text, desc, from, to, seconds, intervals }]</c> in the order the texts were
-    /// added. <c>intervals</c> are the spans of film seconds in which any of its letters is visible on the frame — every
+    /// Every text the film shows and when: <c>[{ text, desc, from, to, seconds, intervals, cap }]</c> in the order the texts
+    /// were added. <c>intervals</c> are the spans of film seconds in which any of its letters is visible on the frame — every
     /// group above, its clock, switch and <c>amount</c> counted — sampled twelve times a second; <c>from</c> and <c>to</c> are
-    /// the first and last of them, <c>seconds</c> their total. A text never visible has no intervals and null times.
+    /// the first and last of them, <c>seconds</c> their total. <c>cap</c> is the largest capital height its letters reach on
+    /// the frame meanwhile, in pixels: the height an "H" of its face would have, scales and camera counted. A text never
+    /// visible has no intervals, and null times and cap.
     /// </summary>
     /// <remarks>What the film sets, read from the composition itself: the ground truth a read-back of the encoded film is
     /// compared with (<c>Verify.film</c>), and a list a script need not keep by hand.</remarks>
@@ -901,19 +903,28 @@ public sealed class MotionComposition : MotionLayerList
     {
         var step = Math.Max(1, (int)Math.Round(Fps / 12));
         var frames = Enumerable.Range(0, FrameCount).Where(f => f % step == 0 || f == FrameCount - 1).ToArray();
-        return [.. TextHandles.SelectMany(t => t.Counts ? Held(t) : [Item(t, t.Text, Spans(t, frames), step / Fps)])];
+        return [.. TextHandles.SelectMany(t => t.Counts ? Held(t) : [Shown(t)])];
+
+        object? Shown(IShownText t)
+        {
+            var spans = Spans(t, frames);
+            var cap = frames.Where(f => spans.Any(s => f / Fps >= s[0] - 1e-9 && f / Fps <= s[1] + 1e-9))
+                .Select(f => t.CapOnFrame(f / Fps)).Max();
+            return Item(t, t.Text, spans, step / Fps, cap);
+        }
 
         // A counting number by the values it holds on screen for at least half a second, each its own item; read every
         // frame, since its string can change on any of them.
         IEnumerable<object?> Held(IShownText t)
         {
             var shown = Enumerable.Range(0, FrameCount).Select(f => t.VisibleOnFrame(f / Fps) ? t.TextAt(f / Fps) : null).ToArray();
-            if (shown.All(s => s is null)) yield return Item(t, t.Text, [], 1 / Fps);   // never shown, as a text is reported
+            if (shown.All(s => s is null)) yield return Item(t, t.Text, [], 1 / Fps, null);   // never shown, as a text is reported
             for (var f = 0; f < shown.Length;)
             {
                 var g = f;
                 while (g + 1 < shown.Length && shown[g + 1] == shown[f]) g++;
-                if (shown[f] is { } s && (g - f + 1) / Fps >= HeldSeconds - 1e-9) yield return Item(t, s, [[f / Fps, g / Fps]], 1 / Fps);
+                if (shown[f] is { } s && (g - f + 1) / Fps >= HeldSeconds - 1e-9)
+                    yield return Item(t, s, [[f / Fps, g / Fps]], 1 / Fps, Enumerable.Range(f, g - f + 1).Select(h => t.CapOnFrame(h / Fps)).Max());
                 f = g + 1;
             }
         }
@@ -940,7 +951,7 @@ public sealed class MotionComposition : MotionLayerList
         return [.. spans];
     }
 
-    private static object? Item(IShownText t, string text, double[][] intervals, double step) => new Dictionary<string, object?>
+    private static object? Item(IShownText t, string text, double[][] intervals, double step, double? cap) => new Dictionary<string, object?>
     {
         ["text"] = text,
         ["kind"] = t.Kind,
@@ -949,6 +960,7 @@ public sealed class MotionComposition : MotionLayerList
         ["to"] = intervals.Length == 0 ? null : intervals[^1][1],
         ["seconds"] = Math.Round(intervals.Sum(i => i[1] - i[0] + step), 3),
         ["intervals"] = intervals.Select(i => (object?)i).ToArray(),
+        ["cap"] = cap is { } c ? Math.Round(c, 1) : null,
     };
 
     /// <summary>

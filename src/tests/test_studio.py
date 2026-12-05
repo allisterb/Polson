@@ -1319,6 +1319,29 @@ class InterjectionTests(unittest.TestCase):
 
         self.assertEqual(settled, [("acme", "q1", {"selected": ["Warm"], "skipped": False})])
 
+    def test_an_edited_review_reaches_the_agent_through_the_route(self):
+        """The plan review's edit travels with the answer, and only when the page says it is one."""
+        run = self._observed()
+        settled = []
+        fake = mock.MagicMock()
+        fake.reply.side_effect = lambda project, qid, **kw: (settled.append(kw), True)[1]
+
+        try:
+            with mock.patch.dict(sys.modules, {"ask": fake}):
+                edited = self.client.post("/runs/acme-watch-1/answer",
+                                          data={"question": "q1", "edited": "1", "document": "# Theirs\n"})
+                plain = self.client.post("/runs/acme-watch-1/answer",
+                                         data={"question": "q2", "option": "Go ahead", "document": "# Unchanged\n"})
+                huge = self.client.post("/runs/acme-watch-1/answer",
+                                        data={"question": "q3", "edited": "1", "document": "x" * 200_000})
+        finally:
+            del type(run).live
+
+        self.assertEqual((edited.status_code, plain.status_code, huge.status_code), (200, 200, 413))
+        self.assertEqual(settled[0], {"skipped": False, "edited": "# Theirs\n"})
+        self.assertNotIn("edited", settled[1])
+        self.assertEqual(len(settled), 2, "an edit too long to take settles nothing")
+
     def test_a_question_already_settled_is_refused_rather_than_answered_twice(self):
         """The second window's click, and the route turns this into a 409 rather than a 404."""
         run = self._observed()

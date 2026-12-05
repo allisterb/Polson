@@ -245,6 +245,131 @@ class AskChannelTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ask.pending("acme"), [])
 
 
+class AttachTests(unittest.IsolatedAsyncioTestCase):
+    """A question with a file: the plan review's producer notes, shown, edited in place, and written back."""
+
+    NOTES = "# Producer notes\n\n1. **Hook** (0:00-0:08): a question on screen.\n2. **Answer** (0:08-0:20).\n"
+
+    def setUp(self) -> None:
+        self.root = Path(tempfile.mkdtemp(prefix="polson-attach-")) / "acme"
+        (self.root / "events").mkdir(parents=True)
+        (self.root / "producer_notes.md").write_text(self.NOTES, encoding="utf-8")
+        ask.abandon("acme")
+        ask._counter.pop("acme", None)
+        self.tool = ask.make_tool(self.root)
+
+    def tearDown(self) -> None:
+        shutil.rmtree(self.root.parent, ignore_errors=True)
+
+    def recorded(self, kind: str) -> list[dict]:
+        path = self.root / "events" / "director.jsonl"
+        rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line] if path.exists() else []
+        return [r for r in rows if r.get("type") == kind or r.get("kind") == kind]
+
+    async def answer_when_asked(self, **reply):
+        for _ in range(200):
+            if open_now := ask.pending("acme"):
+                return ask.reply("acme", open_now[0], **reply)
+            await asyncio.sleep(0.01)
+        raise AssertionError("no question was ever opened")
+
+    def review(self, attach="producer_notes.md"):
+        return asyncio.create_task(self.tool("Here is the plan. Shall I go ahead?", ["Go ahead"], FakeContext(),
+                                             attach=attach))
+
+    async def test_the_text_goes_into_the_record_with_the_question(self):
+        """What was reviewed stays on the record after the file has moved on, and the page draws from it."""
+        asking = self.review()
+        await self.answer_when_asked(selected=["Go ahead"])
+        result = await asking
+
+        opened = self.recorded("question.open")[0]
+        self.assertEqual(opened["attach"], "producer_notes.md")
+        self.assertEqual(opened["attachKind"], "text")
+        self.assertEqual(opened["document"], self.NOTES)
+        self.assertEqual(opened["timeout"], ask.REVIEW_TIMEOUT)
+        self.assertTrue(result["answered"])
+        self.assertFalse(result["edited"])
+
+    async def test_an_edit_is_written_to_the_file_and_returned_as_a_diff(self):
+        asking = self.review()
+        theirs = self.NOTES.replace("a question on screen", "the misconception first").replace("\n", "\r\n")
+        await self.answer_when_asked(selected=["Go ahead"], edited=theirs)
+        result = await asking
+
+        self.assertTrue(result["edited"])
+        self.assertIn("+1. **Hook** (0:00-0:08): the misconception first.", result["changes"])
+        self.assertIn("-1. **Hook** (0:00-0:08): a question on screen.", result["changes"])
+        written = (self.root / "producer_notes.md").read_bytes().decode("utf-8")
+        self.assertIn("the misconception first", written)
+        self.assertNotIn("\r", written, "the textarea's line ends are not written into the file")
+        self.assertIn("now holds the director's version", result["file"])
+        self.assertEqual(self.recorded("answer")[0]["edited"], "producer_notes.md")
+
+    async def test_an_edit_alone_is_an_answer(self):
+        """The director said what they wanted in the file; nothing clicked or typed does not make it a skip."""
+        asking = self.review()
+        await self.answer_when_asked(skipped=True, edited=self.NOTES + "3. **Recap**.\n")
+        result = await asking
+
+        self.assertTrue(result["answered"])
+        self.assertIn("edited producer_notes.md", result["answer"])
+
+    async def test_line_ends_alone_are_not_an_edit(self):
+        asking = self.review()
+        await self.answer_when_asked(selected=["Go ahead"], edited=self.NOTES.replace("\n", "\r\n"))
+        result = await asking
+
+        self.assertFalse(result["edited"])
+        self.assertNotIn("changes", result)
+
+    async def test_an_emptied_text_is_not_taken_as_deleting_the_plan(self):
+        asking = self.review()
+        await self.answer_when_asked(selected=["Go ahead"], edited="  \n")
+        await asking
+
+        self.assertEqual((self.root / "producer_notes.md").read_text(encoding="utf-8"), self.NOTES)
+
+    async def test_an_unread_review_says_so_and_goes_on_as_written(self):
+        ask.REVIEW_TIMEOUT, original = 0.05, ask.REVIEW_TIMEOUT
+        try:
+            result = await self.review()
+        finally:
+            ask.REVIEW_TIMEOUT = original
+
+        self.assertFalse(result["answered"])
+        self.assertIn("producer_notes.md was not reviewed", result["answer"])
+
+    async def test_a_picture_is_shown_not_put_in_the_record(self):
+        (self.root / "artifacts").mkdir()
+        (self.root / "artifacts" / "board.png").write_bytes(b"\x89PNG pretend")
+        asking = self.review("artifacts/board.png")
+        await self.answer_when_asked(selected=["Go ahead"], edited="ignored for a picture")
+        result = await asking
+
+        opened = self.recorded("question.open")[0]
+        self.assertEqual((opened["attach"], opened["attachKind"]), ("artifacts/board.png", "image"))
+        self.assertNotIn("document", opened)
+        self.assertFalse(result["edited"])
+
+    async def test_a_file_that_cannot_be_shown_is_refused_before_anything_is_asked(self):
+        """The record is shown to whoever opens the page, so a path out of the project would publish what it reached."""
+        (self.root.parent / "secret.md").write_text("not the project's", encoding="utf-8")
+        for attach, why in (("../secret.md", "outside the project"), ("missing.md", "no file"),
+                            ("brief.json", "cannot be shown")):
+            result = await self.tool("Plan?", [], FakeContext(), attach=attach)
+            self.assertFalse(result["answered"])
+            self.assertIn(why, result["answer"])
+        self.assertEqual(self.recorded("question.open"), [])
+
+    async def test_notes_too_long_to_read_are_refused(self):
+        (self.root / "producer_notes.md").write_text("x" * (ask.MAX_ATTACHED + 1), encoding="utf-8")
+        result = await self.tool("Plan?", [], FakeContext(), attach="producer_notes.md")
+
+        self.assertFalse(result["answered"])
+        self.assertIn("shorten it", result["answer"])
+
+
 class CreditTests(unittest.TestCase):
     """That waiting is not billed as working — and that the giving back is bounded."""
 
@@ -582,6 +707,8 @@ class AddendumTests(unittest.TestCase):
 
         self.assertEqual(re.findall(r"\{[^}]*\}", studio.RUNTIME_ADDENDUM), [])
         self.assertIn(f"{ask.TIMEOUT:.0f} seconds", studio.RUNTIME_ADDENDUM)
+        self.assertIn(f"{ask.REVIEW_TIMEOUT:.0f}", studio.RUNTIME_ADDENDUM)
+        self.assertNotIn("__", studio.RUNTIME_ADDENDUM, "every placeholder is substituted")
 
     def test_the_agent_is_told_the_decide_instruction_no_longer_stands_alone(self):
         """The workflows say "where the brief is silent, decide", written with nobody to ask.

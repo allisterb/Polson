@@ -277,8 +277,11 @@ class WebDirector(Director):
         return types.QuestionResponse(skipped=True)
 
     def reply(self, question_id: str, *, text: str = "", selected: list[str] | None = None,
-              skipped: bool = False) -> bool:
+              skipped: bool = False, edited: str | None = None) -> bool:
         """Answers an open question. False if there is no such question, or it is already settled.
+
+        `edited` is accepted and dropped: it is the edit of a file put with a question, and the host's `ask_question`
+        cannot attach one, so no question here has a file to edit.
 
         The caller turns that into its own refusal — the web layer has the vocabulary for saying
         "gone" that this does not.

@@ -140,11 +140,21 @@ public sealed class MotionText : IShownText
     /// <summary>The time the layer sees at the film's <paramref name="time"/>, through every group's clock above it.</summary>
     internal double LayerTime(double time) => stack.TimeFor(layer, stack.SpaceAt(time).Time);
 
+    /// <summary>Its letters' capital height on the frame at the film's <paramref name="time"/>, in pixels; null when none shows.</summary>
+    internal double? CapOnFrame(double time)
+    {
+        var (space, local, own, visible) = stack.SpaceAt(time);
+        if (!visible || stack is MotionGroup g && !g.Layer.Shows(own, layer) || stack.AmountAbove(time) <= 0) return null;
+        return layer.CapHeight(stack.TimeFor(layer, local), SKMatrix.Concat(stack.Root?.ViewMatrix() ?? SKMatrix.Identity, space.Plane));
+    }
+
     string? IShownText.Desc => layer.Desc;
 
     string IShownText.Kind => "text";
 
     bool IShownText.VisibleOnFrame(double time) => VisibleOnFrame(time);
+
+    double? IShownText.CapOnFrame(double time) => CapOnFrame(time);
 
     /// <summary>
     /// The letters at a time in the stack's own terms, or carried out to the frame: each group above, outermost first,
@@ -542,6 +552,24 @@ internal sealed class MotionTextLayer : MotionLayer
         return letters;
     }
 
+    /// <summary>
+    /// The median capital height of the visible letters at a time, mapped by <paramref name="toFrame"/>: an "H" of the
+    /// text's face at each letter's size and animator scale, so a lower-case or numeric line is measured by its size, not
+    /// its ink. Null when no letter shows.
+    /// </summary>
+    internal double? CapHeight(double time, SKMatrix toFrame)
+    {
+        var frame = Frame(time);
+        var cap = (float)ShapeAt(time).CapUnits;
+        var amount = AmountAt(time);
+        var caps = frame.Glyphs
+            .Where(g => g.Path is not null && amount * (animators.Length == 0 ? 1 : Math.Clamp(g.State.Opacity, 0, 1)) > 0)
+            .Select(g => SKMatrix.Concat(toFrame, SKMatrix.Concat(g.Animated, g.Matrix)))
+            .Select(m => (double)SKPoint.Distance(m.MapPoint(0, 0), m.MapPoint(0, -cap)))
+            .Order().ToArray();
+        return caps.Length == 0 ? null : caps[caps.Length / 2];
+    }
+
     /// <summary>Every visible letter's box, so a group's <c>boundsAt</c> counts its type with its shapes.</summary>
     internal override SKPath? Ink(double time)
     {
@@ -774,6 +802,8 @@ internal sealed class MotionTextLayer : MotionLayer
         public required int UnitsPerEm { get; init; }
         /// <summary>FreeType's <c>face->height</c>: <c>hhea</c> ascender − descender + line gap.</summary>
         public required double LineHeight { get; init; }
+        /// <summary>The face's capital height in font units: the ink of its "H".</summary>
+        public required double CapUnits { get; init; }
         public required ShapedGlyph[] Glyphs { get; init; }
         public required int[][] LineGlyphs { get; init; }
         public required double FirstLineYMax { get; init; }
@@ -858,6 +888,7 @@ internal sealed class MotionTextLayer : MotionLayer
                 Typeface = typeface,
                 UnitsPerEm = upem,
                 LineHeight = HheaHeight(typeface, font),
+                CapUnits = CapHeight(typeface, font),
                 Glyphs = [.. glyphs],
                 LineGlyphs = [.. lineGlyphs],
                 FirstLineYMax = Math.Max(0, firstLine),
@@ -887,6 +918,15 @@ internal sealed class MotionTextLayer : MotionLayer
             BasedOn.Lines => LineCount,
             _ => Chars,
         };
+
+        /// <summary>The ink of an "H", as the lesson manuals measure it; the face's metric, then 0.7 em, without one.</summary>
+        private static double CapHeight(SKTypeface typeface, SKFont font)
+        {
+            var glyph = font.GetGlyph('H');
+            using var path = glyph == 0 ? null : font.GetGlyphPath(glyph);
+            if (path is { IsEmpty: false } && path.TightBounds.Top < 0) return -path.TightBounds.Top;
+            return font.Metrics.CapHeight > 0 ? font.Metrics.CapHeight : 0.7 * typeface.UnitsPerEm;
+        }
 
         private static double HheaHeight(SKTypeface typeface, SKFont font)
         {

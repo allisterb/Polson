@@ -379,6 +379,42 @@ public class MotionTextTests(ITestOutputHelper output) : TestsRuntime
         Assert.Empty((object?[])texts[3]["intervals"]!);
     }
 
+    /// <summary>
+    /// <c>comp.texts()</c>' <c>cap</c>: an "H" of the face at the text's size on the frame — lower case measured by its size,
+    /// a group's scale counted, and a line that scales in judged at the largest it is held. Verify.legibility's measure.
+    /// </summary>
+    [Fact]
+    public void TextsMeasureEachTextsCapitalHeightOnTheFrame()
+    {
+        if (!Installed("Arial")) return;
+        var motion = new MotionToolkit();
+        var comp = motion.Composition(Opts(("width", 400d), ("height", 300d), ("fps", 12d), ("duration", 2d)));
+        comp.Text(Opts(("text", "SET"), ("family", "Arial"), ("size", 100d), ("origin", new[] { 200d, 60d })));
+        comp.Text(Opts(("text", "set"), ("family", "Arial"), ("size", 100d), ("origin", new[] { 200d, 140d })));
+        comp.Group(Opts(("scale", new[] { 0.5d, 0.5d }))).Text(Opts(("text", "HALF"), ("family", "Arial"), ("size", 100d), ("origin", new[] { 200d, 200d })));
+        comp.Group(Opts(("scale", motion.Nodes.Animated("vector", new object[]
+            { Opts(("time", 0d), ("value", new[] { 0.01d, 0.01d })), Opts(("time", 1d), ("value", new[] { 1d, 1d })) }))))
+            .Text(Opts(("text", "GROWS"), ("family", "Arial"), ("size", 40d), ("origin", new[] { 200d, 260d })));
+        comp.Text(Opts(("text", "NEVER"), ("family", "Arial"), ("size", 40d), ("origin", new[] { 200d, 280d }), ("amount", 0d)));
+
+        var cap = comp.Texts().Cast<System.Collections.Generic.Dictionary<string, object?>>().ToDictionary(t => (string)t["text"]!, t => t["cap"] as double?);
+
+        var arial = 100 * CapShare("Arial");
+        Assert.InRange(cap["SET"]!.Value, arial - 1, arial + 1);
+        Assert.Equal(cap["SET"], cap["set"]);                                  // its size, not its ink
+        Assert.InRange(cap["HALF"]!.Value, arial / 2 - 1, arial / 2 + 1);     // the group's scale counted
+        Assert.InRange(cap["GROWS"]!.Value, 0.4 * arial - 1, 0.4 * arial + 1);  // at rest, not mid-scale
+        Assert.Null(cap["NEVER"]);
+
+        static double CapShare(string family)
+        {
+            using var face = SkiaSharp.SKTypeface.FromFamilyName(family);
+            using var font = new SkiaSharp.SKFont(face, face.UnitsPerEm);
+            using var h = font.GetGlyphPath(font.GetGlyph('H'));
+            return -h.TightBounds.Top / face.UnitsPerEm;
+        }
+    }
+
     [Fact]
     public void ARandomizedSelectorIsSeededAndRepeatable()
     {

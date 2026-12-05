@@ -1794,7 +1794,10 @@ desktop host would otherwise provide.
   after the first save. Send only the lines you are changing, then re-run the file. Re-sending a
   whole program in order to change part of it is the single largest cost in a run.
 - **`ask_director(question, options)` — put a question to the director and wait.** They answer by
-  clicking, so offer options wherever you can and put the one you would take first.
+  clicking, so offer options wherever you can and put the one you would take first. **`attach`** adds
+  a file for them to read with it — `producer_notes.md`, the board's render. They can edit a `.md` in
+  place: their version is written to the file, and you get the diff. Such a question waits up to
+  __REVIEW_TIMEOUT__ seconds.
 
 `write_script` and `edit_script` keep numbered versions, so nothing you overwrite is lost.
 
@@ -1819,7 +1822,8 @@ as if you had never asked. The waiting time is not charged against your deadline
 # in an instruction against session state, so a stray brace here does not render as a literal — it
 # kills the agent at startup with a missing-key error, which is a failure this project has already
 # had once from a workflow template. A placeholder with no braces in it cannot.
-RUNTIME_ADDENDUM = RUNTIME_ADDENDUM.replace("__ASK_TIMEOUT__", f"{ask.TIMEOUT:.0f}")
+RUNTIME_ADDENDUM = (RUNTIME_ADDENDUM.replace("__ASK_TIMEOUT__", f"{ask.TIMEOUT:.0f}")
+                    .replace("__REVIEW_TIMEOUT__", f"{ask.REVIEW_TIMEOUT:.0f}"))
 
 #: The addendum for a project made with `create-project --auto`: no `ask_director` bullet, and in place of *Asking, and
 #: when not to* — which tells the agent a director is watching — a pointer to the instructions' *Autonomous mode*. Derived

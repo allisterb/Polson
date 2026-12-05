@@ -722,6 +722,90 @@ public class VerifyTests : TestsRuntime, IDisposable
     }
 
     /// <summary>
+    /// Back-row legibility, measured and recorded by the check. The room is the brief's "Shown on" line; a 30 px line fails
+    /// the classroom's 62 px rule at 1920 wide, a source line is exempt, and up close nothing is measured.
+    /// set_notation_review wrote this check itself as <c>… || true</c> and recorded a pass over 21 px type.
+    /// </summary>
+    [Fact]
+    public void TestLegibilityIsMeasuredAgainstTheBriefsRoom()
+    {
+        if (!SkiaSharp.SKFontManager.Default.GetFontFamilies().Contains("Arial")) { Info("Skipped: needs Arial."); return; }
+        var comp = new MotionToolkit(root).Composition(new Hashtable { ["width"] = 1920d, ["height"] = 1080d, ["fps"] = 12d, ["duration"] = 1d });
+        comp.Text(new Hashtable { ["text"] = "SET NOTATION", ["family"] = "Arial", ["size"] = 100d, ["origin"] = new[] { 960d, 200d } });
+        comp.Text(new Hashtable { ["text"] = "Universal Set", ["family"] = "Arial", ["size"] = 30d, ["origin"] = new[] { 960d, 500d } });
+        comp.Text(new Hashtable { ["text"] = "MEP Unit 10, p. 13", ["family"] = "Arial", ["size"] = 20d, ["origin"] = new[] { 960d, 1000d }, ["desc"] = "source line" });
+        var events = new List<(string Type, IReadOnlyDictionary<string, object?> Data)>();
+        var verify = new VerifyToolkit(null, root, null, (type, data) => events.Add((type, data)));
+
+        File.WriteAllText(Path.Combine(root, "brief.md"), "# Brief\n\n- Shown on: Classroom: 2.5 m screen, back row 8 m\n");
+        var room = verify.Legibility(comp);
+        Assert.Equal(false, room["passed"]);
+        Assert.InRange((double)room["rule"]!, 61, 62.5);
+        var small = Assert.Single((object?[])room["small"]!);
+        Assert.Equal("Universal Set", ((Dictionary<string, object?>)small!)["text"]);
+        Assert.Equal(["MEP Unit 10, p. 13"], (string[])room["exempt"]!);
+        var check = events.Single(e => e.Type == "check").Data;
+        Assert.Equal(VerifyToolkit.LegibilityClaim("the film"), check["claim"]);
+        Assert.Equal(false, check["passed"]);
+        Assert.Equal("verify", check["by"]);
+        Assert.Matches("\"Universal Set\" 2[12] px", (string)check["detail"]!);   // 30 px of Arial: about 21.5 px of capital
+
+        File.WriteAllText(Path.Combine(root, "brief.md"), "# Brief\n\n- Shown on: Small room: 2 m screen, back row 1.5 m\n");
+        Assert.Equal(true, verify.Legibility(comp, new Hashtable { ["name"] = "scene 2" })["passed"]);
+
+        File.WriteAllText(Path.Combine(root, "brief.md"), "# Brief\n\n- Shown on: Up close: a laptop, tablet or handout\n");
+        var close = verify.Legibility(comp);
+        Assert.Null(close["passed"]);
+        Assert.Equal(2, events.Count(e => e.Type == "check"));                  // up close records nothing
+    }
+
+    /// <summary>
+    /// A lesson graphic's sizes, measured and recorded by the check: a phone screen and an A4 page by their floors of type
+    /// size, the projected slide by the room in capital height with the teacher's source line exempt, and any other size not
+    /// at all. The agent wrote all three checks itself until 2026-12-05.
+    /// </summary>
+    [Fact]
+    public void TestAStillIsMeasuredByTheRuleForItsSize()
+    {
+        if (!SkiaSharp.SKFontManager.Default.GetFontFamilies().Contains("Arial")) { Info("Skipped: needs Arial."); return; }
+        File.WriteAllText(Path.Combine(root, "brief.md"), "# Brief\n\n- Shown on: Classroom: 2.5 m screen, back row 8 m\n");
+        var events = new List<(string Type, IReadOnlyDictionary<string, object?> Data)>();
+        var verify = new VerifyToolkit(null, root, null, (type, data) => events.Add((type, data)));
+        static global::Polson.Drawing.Skia.SkiaCanvas Canvas(int w, int h, params (string Text, int Px)[] lines)
+        {
+            var canvas = new global::Polson.Drawing.Skia.SkiaCanvas(w, h);
+            var ctx = canvas.GetContext();
+            var y = 100f;
+            foreach (var (text, px) in lines) { ctx.Font = $"{px}px Arial"; ctx.FillText(text, 40, y); y += px * 2; }
+            return canvas;
+        }
+        static string[] Small(Dictionary<string, object?> r) => [.. ((object?[])r["small"]!).Cast<Dictionary<string, object?>>().Select(s => (string)s["text"]!)];
+
+        var phone = verify.Legibility(Canvas(1080, 1920, ("What is A ∩ B?", 44), ("Ch. 10, p. 13", 30)), new Hashtable { ["name"] = "final_phone_1" });
+        Assert.Equal((false, "size", 34d), ((bool)phone["passed"]!, (string)phone["measure"]!, (double)phone["rule"]!));
+        Assert.Equal(["Ch. 10, p. 13"], Small(phone));                       // a floor has no exemptions
+        Assert.Equal(VerifyToolkit.LegibilityClaim("final_phone_1"), events.Last(e => e.Type == "check").Data["claim"]);
+
+        Assert.Equal(true, verify.Legibility(Canvas(2480, 3508, ("What is A ∩ B?", 46), ("Ch. 10, p. 13", 38)))["passed"]);
+
+        var paper = new global::Polson.Drawing.Svg.SnapPaper(1920, 1080);
+        paper.Text(960, 200, "WHAT IS A ∩ B?").Attr("font-family", "Arial").Attr("font-size", "90");
+        paper.Text(960, 500, "Members in both").Attr("font-family", "Arial").Attr("font-size", "40");
+        paper.Text(960, 1040, "MEP Unit 10, p. 13").Attr("font-family", "Arial").Attr("font-size", "24").Attr("data-print-exempt", "legibility");
+        var slide = verify.Legibility(paper, new Hashtable { ["name"] = "final_slide" });
+        Assert.Equal((false, "cap"), ((bool)slide["passed"]!, (string)slide["measure"]!));
+        Assert.Equal(["Members in both"], Small(slide));                     // 40 px of Arial: about 29 px of capital, against 62
+        Assert.Equal(["MEP Unit 10, p. 13"], (string[])slide["exempt"]!);
+
+        var count = events.Count(e => e.Type == "check");
+        var other = verify.Legibility(Canvas(800, 600, ("tiny", 8)));
+        Assert.Null(other["passed"]);
+        Assert.Contains("No rule is set for a still 800 × 600", (string)other["summary"]!);
+        Assert.Equal(count, events.Count(e => e.Type == "check"));
+        Assert.Throws<ArgumentException>(() => verify.Legibility("output.mp4"));
+    }
+
+    /// <summary>
     /// A delivered film is measured against the brief's length too, as a check of its own. polson_graphics_studio_promo_5
     /// delivered 90 s films to a brief asking for 3 minutes.
     /// </summary>

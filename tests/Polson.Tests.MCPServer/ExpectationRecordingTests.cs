@@ -82,6 +82,26 @@ public class ExpectationRecordingTests : TestsRuntime, IDisposable
         Assert.Contains("recorded by Verify.film", result.Error);
     }
 
+    /// <summary>
+    /// Legibility is Verify.legibility's to record: set_notation_review wrote its own as <c>… || true</c> over 21 px type.
+    /// The lesson manuals' old wordings are refused too — the back row anywhere, a size floor in a lesson — and a floor
+    /// claim in any other project stands, since nothing there measures one.
+    /// </summary>
+    [Fact]
+    public async Task TestALegibilityClaimCannotBeWrittenByHand()
+    {
+        var reserved = await Run("Stage.check('Measured legibility of the film: every line is large enough where it is read', true);");
+        Assert.False(reserved.Success);
+        Assert.Contains("Verify.legibility(", reserved.Error);
+        Assert.False((await Run("Stage.check('every line the class reads is legible from the back row', true);")).Success);
+
+        const string floor = "Stage.check('every line of the 1080-wide version is 34 px or larger', true);";
+        File.WriteAllText(Path.Combine(root, "project.json"), """{ "workflow": "poster", "type": "film" }""");
+        Assert.True((await Run(floor)).Success);
+        File.WriteAllText(Path.Combine(root, "project.json"), """{ "workflow": "vector_infographic", "type": "lesson.swiss" }""");
+        Assert.False((await Run(floor)).Success);
+    }
+
     /// <summary>The verdict comes back, so the call reads as the test it is.</summary>
     [Fact]
     public async Task TestCheckReturnsTheVerdict()

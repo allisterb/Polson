@@ -121,9 +121,9 @@ public class SkiaCanvas : IDisposable, IDataUriSource, ILosslessImageSource
     internal IReadOnlyList<TypeLine> DrawnText => _drawnText;
 
     /// <summary>A line of text as drawn, in canvas pixels. Called by the context.</summary>
-    internal void RecordText(string words, SKRect bounds, float size, bool upright)
+    internal void RecordText(string words, SKRect bounds, float size, bool upright, float? cap = null)
     {
-        var line = new TypeLine(words, bounds, size, upright, order: _marks++);
+        var line = new TypeLine(words, bounds, size, upright, order: _marks++, capPaper: cap);
         if (_drawnText.Count < MaxDrawnText) _drawnText.Add(line);
         if (Room()) _layoutLines.Add(line);
     }

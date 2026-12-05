@@ -1014,8 +1014,15 @@
       `<button type="submit" name="option" value="${esc(text)}" class="option">${esc(text)}</button>`
     ).join('');
 
+    // A file put with the question (`attach`, the plan review): a render shown, a text shown and editable in place.
+    const attached = !event.attach ? ''
+      : event.attachKind === 'image'
+        ? `<img class="attached" alt="${esc(event.attach)}" src="${base}/runs/${runId}/artifact/${event.attach.split('/').map(encodeURIComponent).join('/')}">`
+        : `<details class="attached" open><summary>${esc(event.attach)} — edit it here if you want it changed</summary>` +
+          `<textarea name="document" rows="16" style="width:100%">${esc(event.document || '')}</textarea></details>`;
+
     card.innerHTML =
-      `<p class="q">${esc(event.text)}</p>` +
+      `<p class="q">${esc(event.text)}</p>` + attached +
       (options ? `<div class="options">${options}</div>` : '') +
       `<div class="actions">` +
       `  <input name="text" placeholder="or say what you want instead" autocomplete="off">` +
@@ -1028,6 +1035,9 @@
       const body = new FormData(card);
       body.append('question', event.id);
       if (e.submitter && e.submitter.name) body.append(e.submitter.name, e.submitter.value);
+      // Sent as an edit only when it differs from what was put, line ends aside.
+      const norm = (s) => String(s || '').replace(/\r\n?/g, '\n').trim();
+      if (body.has('document') && norm(body.get('document')) && norm(body.get('document')) !== norm(event.document)) body.append('edited', '1');
       post(`${base}/runs/${runId}/answer`, body, card.querySelector('.why'),
            () => card.classList.add('sent'));
     });

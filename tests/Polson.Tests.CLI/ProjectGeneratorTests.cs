@@ -762,6 +762,30 @@ public partial class ProjectGeneratorTests : TestsRuntime, IDisposable
         Assert.Contains("\"agentBehavior\": \"interactive\"", File.ReadAllText(Path.Combine(asks, "agent.config.json")), StringComparison.Ordinal);
     }
 
+    /// <summary>
+    /// `--review`: the instructions put the plan to the director as `producer_notes.md` before the work, and the manifest
+    /// records it. Beside `--auto` nobody is there to read it, so autonomy wins and neither the section nor the field
+    /// appears.
+    /// </summary>
+    [Fact]
+    public void TestReviewModePutsThePlanToTheDirectorFirst()
+    {
+        Assert.True(ProjectGenerator.Create(Options("review", o => { o.Workflow = "motion"; o.Type = "lesson"; o.Review = true; })));
+        Assert.True(ProjectGenerator.Create(Options("review-auto", o => { o.Workflow = "motion"; o.Review = true; o.Auto = true; })));
+
+        var review = Path.Combine(root, "review");
+        var said = File.ReadAllText(Path.Combine(review, "GEMINI.md"));
+        Assert.Contains("## Plan review — the director reads the plan before the work", said, StringComparison.Ordinal);
+        Assert.Contains("attach='producer_notes.md'", said, StringComparison.Ordinal);
+        Assert.DoesNotContain("Autonomous mode", said, StringComparison.Ordinal);
+        Assert.Contains("\"review\": true", File.ReadAllText(Path.Combine(review, "project.json")), StringComparison.Ordinal);
+
+        var both = Path.Combine(root, "review-auto");
+        Assert.Contains("Autonomous mode", File.ReadAllText(Path.Combine(both, "GEMINI.md")), StringComparison.Ordinal);
+        Assert.DoesNotContain("Plan review", File.ReadAllText(Path.Combine(both, "GEMINI.md")), StringComparison.Ordinal);
+        Assert.DoesNotContain("\"review\"", File.ReadAllText(Path.Combine(both, "project.json")), StringComparison.Ordinal);
+    }
+
     /// <summary>Every workflow carries the autonomous section's token, so `--auto` reaches whatever is generated.</summary>
     [Fact]
     public void TestEveryWorkflowCarriesTheAutoToken()

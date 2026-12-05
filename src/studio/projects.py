@@ -153,8 +153,10 @@ def check(root: Path, project_id: str, workflow: str, kind: str) -> None:
 
 
 async def create(root: Path, project_id: str, workflow: str, kind: str, brief: str, *, auto: bool = False,
-                 request: list[str] | tuple[str, ...] = (), deny: list[str] | tuple[str, ...] = ()) -> Path:
+                 request: list[str] | tuple[str, ...] = (), deny: list[str] | tuple[str, ...] = (),
+                 review: bool = False) -> Path:
     """Generates a standalone project and returns its directory. `auto` makes it with `--auto`: nobody is asked anything.
+    `review` makes it with `--review`: the plan is put to the director before the work; `auto` wins over it.
     `request` and `deny` are design technique ids, already checked against the catalogue (`techniques.parse`).
 
     Standalone always: the orchestrator refuses a managed project, because its host would own tool
@@ -185,6 +187,8 @@ async def create(root: Path, project_id: str, workflow: str, kind: str, brief: s
             argv += ["--type", kind]
         if auto:
             argv += ["--auto"]
+        elif review:
+            argv += ["--review"]
         if request:
             argv += ["--request", ",".join(request)]
         if deny:

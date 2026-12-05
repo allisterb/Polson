@@ -256,6 +256,14 @@ body { margin: 0; font-family: var(--font-sans); font-size: 15px; line-height: 2
 .ps-q-own { box-sizing: border-box; width: 100%; height: var(--control-md); margin-top: var(--space-2); padding: 0 var(--space-4); border: 1px solid var(--line-control); border-radius: var(--radius-md); background: var(--surface-raised); font: 400 15px/22px var(--font-sans); color: var(--ink); }
 .ps-q-own::placeholder { color: var(--ink-muted); }
 .ps-q-foot { display: flex; justify-content: flex-end; gap: var(--space-2); margin-top: var(--space-4); }
+/* A file put with the question: the plan review's notes (editable) or a render */
+.ps-q-doc { margin: var(--space-3) 0 var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface); overflow: hidden; }
+.ps-q-doc-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 40px; padding: var(--space-1) var(--space-1) var(--space-1) var(--space-4); border-bottom: 1px solid var(--line); background: var(--surface-sunken); }
+.ps-q-doc-name { font: 400 12px/16px var(--font-mono); color: var(--ink-muted); overflow-wrap: anywhere; }
+.ps-q-doc-body { max-height: 420px; overflow: auto; padding: var(--space-3) var(--space-4); font: 400 14px/21px var(--font-sans); color: var(--ink); }
+.ps-q-doc-edit { box-sizing: border-box; display: block; width: 100%; min-height: 320px; padding: var(--space-3) var(--space-4); border: 0; resize: vertical; background: var(--surface-raised); font: 400 13px/20px var(--font-mono); color: var(--ink); }
+.ps-q-doc-edit[hidden], .ps-q-doc-body[hidden] { display: none; }
+.ps-q-doc-pic { display: block; max-width: 100%; height: auto; }
 
 /* RunTimeline */
 .ps-run { display: grid; margin: 0; padding: 0; list-style: none; }

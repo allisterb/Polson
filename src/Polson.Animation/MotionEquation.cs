@@ -26,6 +26,9 @@ internal interface IShownText
 
     /// <summary>Whether it is visible on the frame at the film's <paramref name="time"/>, every group above counted.</summary>
     bool VisibleOnFrame(double time);
+
+    /// <summary>Its capital height on the frame at the film's <paramref name="time"/>, in pixels; null when it does not show.</summary>
+    double? CapOnFrame(double time);
 }
 
 /// <summary>
@@ -52,8 +55,9 @@ internal interface IShownText
 public sealed class MotionEquation : IShownText
 {
     #region Constructors
-    internal MotionEquation(string latex, string linear, MotionGroup group, string? desc, double width, double height, string kind = "equation") =>
-        (Latex, Text, this.group, this.desc, Width, Height, this.kind) = (latex, linear, group, desc, width, height, kind);
+    internal MotionEquation(string latex, string linear, MotionGroup group, string? desc, double width, double height, double size,
+        string kind = "equation") =>
+        (Latex, Text, this.group, this.desc, Width, Height, this.size, this.kind) = (latex, linear, group, desc, width, height, size, kind);
     #endregion
 
     #region Properties
@@ -77,12 +81,25 @@ public sealed class MotionEquation : IShownText
 
     #region Methods
     bool IShownText.VisibleOnFrame(double time) => group.SpaceAt(time).Visible && group.AmountAbove(time) > 0;
+
+    /// <summary>Latin Modern Math's capital height at its em, carried through the group to the frame.</summary>
+    double? IShownText.CapOnFrame(double time)
+    {
+        var (space, _, _, visible) = group.SpaceAt(time);
+        if (!visible || group.AmountAbove(time) <= 0) return null;
+        var m = SKMatrix.Concat(group.Root?.ViewMatrix() ?? SKMatrix.Identity, space.Plane);
+        return SKPoint.Distance(m.MapPoint(0, 0), m.MapPoint(0, (float)(size * CapShare)));
+    }
     #endregion
 
     #region Fields
     private readonly MotionGroup group;
     private readonly string? desc;
     private readonly string kind;
+    private readonly double size;
+
+    /// <summary>Latin Modern Math's capital height, 683 of its 1000 units.</summary>
+    private const double CapShare = 0.683;
     #endregion
 }
 
@@ -138,7 +155,8 @@ public abstract partial class MotionLayerList
             }
         }
 
-        var equation = new MotionEquation(latex, layout.Linear, group, o.Has("desc") ? o.Raw("desc")?.ToString() : null, layout.Width, height, kind);
+        var equation = new MotionEquation(latex, layout.Linear, group, o.Has("desc") ? o.Raw("desc")?.ToString() : null, layout.Width, height,
+            size, kind);
         Root?.TextHandles.Add(equation);
         return equation;
     }

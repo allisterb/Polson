@@ -44,6 +44,15 @@ public sealed partial class StageApi
             throw new ArgumentException($"Stage.check: a claim beginning '{VerifyToolkit.LengthPrefix}' is recorded by Verify.film itself, "
                 + "from the encoded film. Make it at the brief's length and check it again, or say in your report why it is not; "
                 + "do not write its verdict.");
+        // set_notation_review wrote its own back-row check as `… || true` and recorded a pass over 21 px type against 62. The
+        // lesson manuals' own wordings for the room and the floors are refused with it.
+        if (clean.StartsWith(VerifyToolkit.LegibilityPrefix, StringComparison.OrdinalIgnoreCase)
+            || clean.Contains("legible from the back row", StringComparison.OrdinalIgnoreCase)
+            || ClientWords.IsLesson(projectRoot) && FloorClaim().IsMatch(clean))
+            throw new ArgumentException("Stage.check: whether every line is large enough — from the back row, or at a phone's or a "
+                + "page's floor — is measured by Verify.legibility(comp, canvas or paper), which records its own verdict "
+                + "(Verify.film and, in a lesson, Verify.image run it again). Call it; do not write its verdict. A line below the "
+                + "rule is set larger, or its words move elsewhere.");
     }
 
     /// <summary>
@@ -641,6 +650,10 @@ public sealed partial class StageApi
         });
         return new() { ["passed"] = failed.Length == 0, ["lines"] = lines.ToArray(), ["judged"] = judged.ToArray(), ["summary"] = summary };
     }
+
+    /// <summary>A lesson's floor check as its manual once worded it: "every line of the 1080-wide version is 34 px or larger".</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"\bevery line\b.*\b\d+\s*px or larger\b", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
+    private static partial System.Text.RegularExpressions.Regex FloorClaim();
 
     /// <summary>What the workflows name a workshop sheet: the map, the research and dump sheets, the concepts and the matrix.</summary>
     private static readonly System.Text.RegularExpressions.Regex PitchExcluded =

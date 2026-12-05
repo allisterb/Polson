@@ -81,6 +81,8 @@ public sealed class MotionNumber : IShownText
     string IShownText.TextAt(double time) => layer.WordsAt(text.LayerTime(time));
 
     bool IShownText.VisibleOnFrame(double time) => text.VisibleOnFrame(time);
+
+    double? IShownText.CapOnFrame(double time) => text.CapOnFrame(time);
     #endregion
 
     #region Fields

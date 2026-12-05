@@ -54,6 +54,12 @@ THUMB_SUFFIXES = frozenset({".webp", ".png", ".jpg", ".jpeg", ".svg"})
 #: What the workflows name a finished piece: `output`, `final`, or one per audience `final_a`, `final_b`…
 FINAL = re.compile(r"output|final(_[a-z])?")
 
+#: The Questions choice that puts the plan to the director before the work (`--review`), as the form sends it.
+QUESTIONS_REVIEW = "review"
+
+#: The composer's Questions choices, `(value, label)`, in the order shown. The value is the form's `auto` field.
+QUESTIONS = ((QUESTIONS_REVIEW, "Show me the plan first"), ("", "Ask me"), ("1", "Decide everything"))
+
 #: Status words, in the order a list sorts them: what needs you first.
 ORDER = {"needs-you": 0, "running": 1, "queued": 2, "draft": 3, "delivered": 4, "stopped": 5}
 
@@ -550,7 +556,7 @@ def install(app: FastAPI, templates: Jinja2Templates, base, contain) -> None:
         return page(request, "compose.html", "new", status_code=status_code, card=card,
                     sizes=card.size_presets, formats=card.format_options,
                     silent_preview=catalogue.SILENT_PREVIEW,
-                    styles=styles, offered=runs, designs=designs,
+                    styles=styles, offered=runs, designs=designs, questions=QUESTIONS,
                     can_make=not state.observe_only or state.commissioner is not None,
                     drafts=not state.observe_only,
                     taste=catalogue.taste_available(),
@@ -657,10 +663,14 @@ def install(app: FastAPI, templates: Jinja2Templates, base, contain) -> None:
         state = request.app.state
         form_data = await request.form()
         extras = {k[2:]: str(v) for k, v in form_data.items() if k.startswith("x_")}
-        # "Decide everything": the project is made with `--auto`, so the agent asks nothing and waits on no one.
-        autonomous = bool(auto.strip())
+        # The Questions choice, in a field still called `auto` because "Decide everything" was its only other value and
+        # drafts keep it: "" asks at the workflow's questions; "review" also puts the plan to the director before the work
+        # (`--review`); anything else is "Decide everything", made with `--auto`, so the agent asks nothing.
+        review = auto.strip() == QUESTIONS_REVIEW
+        autonomous = bool(auto.strip()) and not review
         form = {"title": title, "route": route, "kind": kind, "sizes": sizes, "custom_size": custom_size,
-                "formats": formats, "brief": brief, "extras": extras, "auto": "1" if autonomous else "",
+                "formats": formats, "brief": brief, "extras": extras,
+                "auto": QUESTIONS_REVIEW if review else "1" if autonomous else "",
                 "audiences": [{"place": p, "age": aud_age[i] if i < len(aud_age) else "",
                                "lang": aud_lang[i] if i < len(aud_lang) else ""}
                               for i, p in enumerate(aud_place)],
@@ -674,7 +684,8 @@ def install(app: FastAPI, templates: Jinja2Templates, base, contain) -> None:
                 return composer(request, chosen, form, "This studio can watch requests but not make them. "
                                 "Use the create page instead.", 409)
             return await commissioned(request, chosen, form, title, route, kind, sizes, custom_size, formats,
-                                      extras, brief, aud_place, aud_age, files, autonomous, aud_lang, logo, images)
+                                      extras, brief, aud_place, aud_age, files, autonomous, aud_lang, logo, images,
+                                      review)
 
         scratch = Path(tempfile.mkdtemp(prefix="polson-request-"))
         try:
@@ -686,7 +697,7 @@ def install(app: FastAPI, templates: Jinja2Templates, base, contain) -> None:
             project_id = unique_id(state.root, commission.title)
             made = await projects.create(state.root, project_id, commission.workflow, commission.kind,
                                          commission.brief_text([p.name for p in general]), auto=autonomous,
-                                         request=commission.request, deny=commission.deny)
+                                         request=commission.request, deny=commission.deny, review=review)
         except StudioError as exc:
             shutil.rmtree(scratch, ignore_errors=True)
             return composer(request, chosen, form, f"{exc}{chosen_again(files, logo, images)}", 409)
@@ -716,7 +727,8 @@ def install(app: FastAPI, templates: Jinja2Templates, base, contain) -> None:
                            route: str, kind: str, sizes: list[str], custom_size: str, formats: list[str],
                            extras: dict[str, str], brief: str, aud_place: list[str], aud_age: list[str],
                            files: list[UploadFile], autonomous: bool = False, aud_lang: list[str] | None = None,
-                           logo: list[UploadFile] | None = None, images: list[UploadFile] | None = None) -> Any:
+                           logo: list[UploadFile] | None = None, images: list[UploadFile] | None = None,
+                           review: bool = False) -> Any:
         """The composer on a host that commissions rather than drives: the ADK runtime.
 
         The commission is checked, staged and named here and made by the host's commissioner, which applies
@@ -749,7 +761,7 @@ def install(app: FastAPI, templates: Jinja2Templates, base, contain) -> None:
             name = commissioner.free_name(commission.title)
             await commissioner.commission(name, commission.workflow, commission.kind,
                                           commission.brief_text([p.name for p in general]), staged, auto=autonomous,
-                                          request=commission.request, deny=commission.deny)
+                                          request=commission.request, deny=commission.deny, review=review)
         except Exception as exc:                                 # noqa: BLE001 - refusals carry a status
             status = 409 if isinstance(exc, StudioError) else getattr(exc, "status", None)
             if status is None:

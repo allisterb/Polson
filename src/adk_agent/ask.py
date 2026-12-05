@@ -25,6 +25,10 @@ A plain tool that awaits a future works instead, for exactly the reason `interje
 studio is mounted on the ADK app, so the page and the agent are in one process and the future is a
 local variable rather than a message.
 
+**A question can carry a file** (`attach`): the plan review's `producer_notes.md`, or a render. The page shows it with
+the question, a text can be edited in place, and the director's version is written back to the file with the agent
+told the diff. The text travels in the record's `question.open` line, so what was reviewed stays on the record.
+
 **The wait is credited back to the deadline.** A director thinking for ninety seconds is not the
 agent spending ninety seconds of its allowance, and billing it that way would make asking a question
 something an agent should avoid — which is the opposite of the point. See `studio.credit_wait`.
@@ -33,9 +37,11 @@ something an agent should avoid — which is the opposite of the point. See `stu
 from __future__ import annotations
 
 import asyncio
+import difflib
 import logging
 import os
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -59,6 +65,28 @@ try:
     TIMEOUT = max(15.0, float(os.environ.get("POLSON_ASK_SECONDS", "120")))
 except ValueError:
     TIMEOUT = 120.0
+
+#: How long a question with a file attached waits: a plan review (`--review`, `_shared/review.md`). **Longer than
+#: `TIMEOUT`, because reading two minutes of producer notes is not a click**, and an edit takes longer still.
+#: **Five minutes because that is what `studio.MAX_CREDIT_SECONDS` gives back**: a longer wait nobody answers would be
+#: charged to the agent's deadline past the credit, and a review should never cost the work it is reviewing. Raise both
+#: together.
+try:
+    REVIEW_TIMEOUT = max(60.0, float(os.environ.get("POLSON_REVIEW_SECONDS", "300")))
+except ValueError:
+    REVIEW_TIMEOUT = 300.0
+
+#: What may be attached. Text is shown rendered and can be edited in place; a picture is shown as it is.
+TEXT_SUFFIXES = (".md", ".txt")
+IMAGE_SUFFIXES = (".png", ".webp", ".jpg", ".jpeg")
+
+#: The largest text that may be put to a director, in characters. The text travels in the record's `question.open`
+#: line, so the page and any replay show what was reviewed rather than what the file says later. Notes longer than
+#: this are not notes a director will read.
+MAX_ATTACHED = 60_000
+
+#: How much of the director's diff goes back to the agent. The file itself holds every edit; this is the summary.
+MAX_DIFF = 8_000
 
 #: More than this and it is a form, not a question. The page lays the buttons out in one row.
 MAX_OPTIONS = 6
@@ -87,8 +115,11 @@ def pending(project: str) -> list[str]:
 
 
 def reply(project: str, question_id: str, *, text: str = "",
-          selected: list[str] | None = None, skipped: bool = False) -> bool:
+          selected: list[str] | None = None, skipped: bool = False, edited: str | None = None) -> bool:
     """Settles an open question. False if there is no such question, or it is already settled.
+
+    `edited` is the attached text as the director left it, when they edited it. The tool, not this, writes it to the
+    file, because the tool is bound to the project and knows which file was attached; this only carries it.
 
     The caller turns that into its own refusal — the studio answers `409` and says the question may
     have timed out or been answered in another window, which this has no vocabulary for.
@@ -99,7 +130,7 @@ def reply(project: str, question_id: str, *, text: str = "",
             return False
 
         answer = {"text": (text or "").strip(), "selected": list(selected or []),
-                  "skipped": bool(skipped)}
+                  "skipped": bool(skipped), "edited": edited}
         loop = future.get_loop()
 
     # Set on the future's own loop rather than here. The route runs on the same loop today, so this
@@ -146,7 +177,7 @@ def make_tool(project_dir: str | Path):
     if stale := abandon(project):
         _logger.warning("polson ask: %d stale question(s) dropped for %s", stale, project)
 
-    async def ask_director(question: str, options: list[str], tool_context) -> dict:
+    async def ask_director(question: str, options: list[str], tool_context, attach: str = "") -> dict:
         """Ask the director a question and wait for their answer.
 
         Use this where the brief is silent on something you cannot settle by drawing — a direction,
@@ -165,16 +196,28 @@ def make_tool(project_dir: str | Path):
                 `["Warm and editorial", "Cool and technical"]`. Pass an empty list `[]` for an open
                 question. At most 6; longer lists are clipped. Each is a short phrase: the page shows
                 120 characters of one and cuts the rest, though a click returns your whole option.
+            attach: Optional. A file in the project for them to read with the question, such as
+                `producer_notes.md` or the design board's render. A `.md` or `.txt` file can be edited
+                in place: their version is written to the file and you get the changes as a diff. A
+                question with a file waits longer, because reading takes longer than a click.
 
         Returns:
             A dict with `answered`, and `answer` carrying what the director said or clicked. When
             `answered` is False, `answer` says why — nobody was there, or they asked you to decide —
-            and you should choose, say in a `Stage.note` which you chose and why, and carry on.
+            and you should choose, say in a `Stage.note` which you chose and why, and carry on. With a
+            file attached, `edited` says whether they changed it and `changes` is the diff.
         """
         asked = _clip((question or "").strip(), MAX_QUESTION)
         if not asked:
             return {"answered": False, "answer": "No question was asked, so nothing was put to the "
                                                  "director. Call this with a question, or decide."}
+
+        # Checked before anything is published, so a file that cannot be shown costs a refusal and not a card.
+        attached = _attachment(root, attach) if (attach or "").strip() else None
+        if isinstance(attached, str):
+            return {"answered": False, "answer": attached + " Nothing was put to the director: fix the file and "
+                                                            "ask again, or ask without it."}
+        timeout = REVIEW_TIMEOUT if attached else TIMEOUT
 
         offered = [str(o).strip() for o in (options or []) if str(o).strip()][:MAX_OPTIONS]
         # What the page shows → what the agent wrote, so a click on a clipped option is returned whole.
@@ -197,14 +240,19 @@ def make_tool(project_dir: str | Path):
         # Into the record before the wait, because the record *is* the transport: the page tails
         # director.jsonl and renders the card from this line. Publishing after the wait would ask a
         # question nobody could see.
+        # **The attached text goes into the record with the question**, so the page shows what was put to the director
+        # and a replay still shows it after the file has moved on.
+        shown = {"attach": attached.path, "attachKind": attached.kind,
+                 "document": attached.text} if attached else {}
         _write(log, timestamp, "question.open", id=question_id, text=asked,
-               options=choices or None, multi=False, timeout=TIMEOUT)
-        _logger.warning("polson ask: %s asked %s (%d option(s))", project, question_id, len(choices))
+               options=choices or None, multi=False, timeout=timeout, **shown)
+        _logger.warning("polson ask: %s asked %s (%d option(s)%s)", project, question_id, len(choices),
+                        f", with {attached.path}" if attached else "")
 
         waited = 0.0
         started = asyncio.get_running_loop().time()
         try:
-            answer = await asyncio.wait_for(asyncio.shield(future), timeout=TIMEOUT)
+            answer = await asyncio.wait_for(asyncio.shield(future), timeout=timeout)
             outcome, settled = "answered", True
         except (asyncio.TimeoutError, TimeoutError):
             answer, outcome, settled = None, "timeout", False
@@ -222,15 +270,18 @@ def make_tool(project_dir: str | Path):
         _credit(tool_context, waited)
         _write(log, timestamp, "question.closed", id=question_id, reason=outcome)
 
+        unread = f" {attached.path} was not reviewed: go on from it as you wrote it." if attached else ""
         if not settled:
             return {"answered": False, "waitedSeconds": round(waited, 1), "answer": (
-                f"No answer arrived within {TIMEOUT:.0f}s, so this question went unanswered. Choose "
+                f"No answer arrived within {timeout:.0f}s, so this question went unanswered.{unread} Choose "
                 f"the direction you judge best, say in a Stage.note which one you chose and why, "
                 f"and carry on. The wait was not charged against your deadline.")}
 
-        if answer["skipped"] and not answer["text"] and not answer["selected"]:
+        # An edit is an answer even with nothing clicked or typed: the director said what they wanted in the file.
+        changes, saved = _apply_edit(root, attached, answer.get("edited")) if attached else ("", False)
+        if answer["skipped"] and not answer["text"] and not answer["selected"] and not changes:
             return {"answered": False, "waitedSeconds": round(waited, 1), "answer": (
-                "The director asked you to decide this one. Choose, say in a Stage.note which you "
+                f"The director asked you to decide this one.{unread} Choose, say in a Stage.note which you "
                 "chose and why, and carry on.")}
 
         # A click and a typed reply can both arrive: the page submits the text field alongside the
@@ -238,14 +289,101 @@ def make_tool(project_dir: str | Path):
         # line is usually a qualification of the click rather than an alternative to it.
         selected = [meant.get(s, s) for s in answer["selected"]]
         said = " ".join(part for part in (", ".join(selected), answer["text"]) if part)
-        _write(log, timestamp, "answer", id=question_id, text=said)
-        return {"answered": True, "waitedSeconds": round(waited, 1), "answer": said}
+        if changes:
+            said = " ".join(part for part in (said, f"(The director edited {attached.path}.)") if part)
+        _write(log, timestamp, "answer", id=question_id, text=said, edited=attached.path if changes else None)
+        result = {"answered": True, "waitedSeconds": round(waited, 1), "answer": said}
+        if attached:
+            result["edited"] = bool(changes)
+        if changes:
+            result["changes"] = changes
+            result["file"] = (f"{attached.path} now holds the director's version. Read it again and work from it; "
+                              "where they changed something you chose, theirs stands." if saved else
+                              f"Their version could not be written to {attached.path}, so make these changes to it "
+                              "yourself before going on; where they changed something you chose, theirs stands.")
+        return result
 
     return ask_director
 # endregion
 
 
 # region Implementation
+@dataclass(frozen=True)
+class Attachment:
+    """A file put to the director with a question: its project-relative path, `text` or `image`, and the text."""
+
+    path: str
+    kind: str
+    text: str | None = None
+
+
+def _attachment(root: Path, attach: str) -> Attachment | str:
+    """The file `attach` names, ready to show, or a sentence saying why it cannot be.
+
+    Contained in the project like every other path the agent names: the record is shown to whoever opens the run page,
+    so a path that walked out of the project would publish whatever it reached.
+    """
+    named = attach.strip().replace("\\", "/")
+    home = root.resolve()
+    try:
+        path = (home / named).resolve()
+    except (OSError, ValueError):
+        return f"{named!r} is not a path in the project."
+    if not path.is_relative_to(home):
+        return f"{named!r} is outside the project, and only the project's own files can be shown."
+
+    suffix = path.suffix.lower()
+    if suffix not in TEXT_SUFFIXES + IMAGE_SUFFIXES:
+        return (f"{named!r} cannot be shown: attach notes ({', '.join(TEXT_SUFFIXES)}) or a render "
+                f"({', '.join(IMAGE_SUFFIXES)}).")
+    if not path.is_file():
+        return f"There is no file {named!r} in the project yet. Write it first."
+
+    relative = path.relative_to(home).as_posix()
+    if suffix in IMAGE_SUFFIXES:
+        return Attachment(relative, "image")
+
+    try:
+        text = _lines(path.read_text(encoding="utf-8", errors="replace"))
+    except OSError as exc:
+        return f"{named!r} could not be read ({exc})."
+    if len(text) > MAX_ATTACHED:
+        return (f"{named!r} is {len(text):,} characters, and notes for review are at most {MAX_ATTACHED:,}: "
+                "shorten it to what the director needs to read.")
+    return Attachment(relative, "text", text)
+
+
+def _apply_edit(root: Path, attached: Attachment, edited: str | None) -> tuple[str, bool]:
+    """Writes the director's version of an attached text and returns `(diff, saved)`. `("", False)` when unchanged.
+
+    **An emptied text is not an edit.** A cleared box is far likelier a slip than an instruction to delete the plan,
+    and the cost of reading it as one is the plan.
+    """
+    if attached.kind != "text" or edited is None or not edited.strip():
+        return "", False
+    mine, theirs = attached.text or "", _lines(edited)
+    if theirs.rstrip() == mine.rstrip():
+        return "", False
+    if not theirs.endswith("\n"):
+        theirs += "\n"
+
+    diff = "".join(difflib.unified_diff(mine.splitlines(True), theirs.splitlines(True),
+                                        f"{attached.path} (yours)", f"{attached.path} (the director's)", n=1))
+    if len(diff) > MAX_DIFF:
+        diff = diff[:MAX_DIFF].rsplit("\n", 1)[0] + "\n… (more changes: the file holds them all)\n"
+    try:
+        (root.resolve() / attached.path).write_text(theirs, encoding="utf-8", newline="\n")
+        return diff, True
+    except OSError as exc:
+        _logger.warning("polson ask: the director's edit to %s was not written (%s)", attached.path, exc)
+        return diff, False
+
+
+def _lines(text: str) -> str:
+    """Text with `\\n` line ends. A browser's textarea sends `\\r\\n`, which would otherwise diff as every line changed."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _clip(text: str, limit: int) -> str:
     """`text` in at most `limit` characters: cut at the last word that fits and marked with "…"."""
     if len(text) <= limit:

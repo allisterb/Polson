@@ -328,7 +328,8 @@ public static partial class PosterTypeAudit
         }
 
         var box = ordered.Skip(1).Aggregate(ordered[0].Bounds, (b, g) => SKRect.Union(b, g.Bounds));
-        lines.Add(new TypeLine(words.ToString(), box, ordered.Max(g => g.SizePaper), ordered.All(g => g.Upright), Exemptions(run), order));
+        lines.Add(new TypeLine(words.ToString(), box, ordered.Max(g => g.SizePaper), ordered.All(g => g.Upright), Exemptions(run), order,
+            ordered.Max(g => g.CapPaper)));
     }
 
     private static void Add(List<TypeLine> lines, SvgTextBase line, SvgText container, string words, int order)
@@ -355,8 +356,24 @@ public static partial class PosterTypeAudit
         var scale = MathF.Sqrt(MathF.Abs(toPaper.ScaleX * toPaper.ScaleY - toPaper.SkewX * toPaper.SkewY));
         var upright = MathF.Abs(toPaper.SkewX) < 1e-4f && MathF.Abs(toPaper.SkewY) < 1e-4f;
 
-        lines.Add(new TypeLine(words, box, size * scale, upright, Exemptions(line), order));
+        lines.Add(new TypeLine(words, box, size * scale, upright, Exemptions(line), order, CapShare(typeface) * size * scale));
     }
+
+    /// <summary>
+    /// A face's capital height as a share of its em: the ink of its "H", then the face's own metric, then 0.7. Faces differ
+    /// by up to a fifth, so a legibility rule stated in capital height cannot use one share for all.
+    /// </summary>
+    public static float CapShare(SKTypeface typeface) => CapShares.GetOrAdd((typeface.FamilyName, typeface.FontStyle.Weight, typeface.FontStyle.Slant), _ =>
+    {
+        var upem = typeface.UnitsPerEm > 0 ? typeface.UnitsPerEm : 1000;
+        using var font = new SKFont(typeface, upem);
+        var glyph = font.GetGlyph('H');
+        using var path = glyph == 0 ? null : font.GetGlyphPath(glyph);
+        if (path is { IsEmpty: false } && path.TightBounds.Top < 0) return -path.TightBounds.Top / upem;
+        return font.Metrics.CapHeight > 0 ? font.Metrics.CapHeight / upem : 0.7f;
+    });
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(string, int, SKFontStyleSlant), float> CapShares = new();
 
     /// <summary>Each element's place in the order the document paints: its position in a depth-first walk, parents first.</summary>
     internal static Dictionary<SvgElement, int> PaintOrder(SvgDocument document) =>
@@ -443,10 +460,14 @@ public static partial class PosterTypeAudit
 
 /// <summary>A line of type as it sits on the paper: its words, its line box, its font size after transforms.</summary>
 /// <remarks>A class rather than a record on purpose: two lines with the same words in the same place are still two lines.</remarks>
-public sealed class TypeLine(string words, SKRect bounds, float sizePaper, bool upright, IReadOnlySet<string>? exempt = null, int? order = null)
+public sealed class TypeLine(string words, SKRect bounds, float sizePaper, bool upright, IReadOnlySet<string>? exempt = null, int? order = null,
+    float? capPaper = null)
 {
     #region Properties
     public string Words { get; } = words;
+
+    /// <summary>The capital height in paper units: an "H" of the line's face at its size, through its transform; null when unknown.</summary>
+    public float? CapPaper { get; } = capPaper;
 
     /// <summary>Where the line is painted among the marks it is audited with — later is on top — or null when unknown.</summary>
     public int? Order { get; } = order;

@@ -146,6 +146,9 @@ public class CreateProjectOptions : Options
     [Option("auto", Required = false, HelpText = "Autonomous mode: the agent asks the director nothing and waits for no one. Where the workflow would ask, it takes the answer it would have proposed and records the decision for review afterwards. For a director who wants to see what a workflow makes and leave it alone; omit it for the full director-in-the-loop run. Not kept across --reset unless given again.")]
     public bool Auto { get; set; }
 
+    [Option("review", Required = false, HelpText = "Plan review: before anything is made, the agent writes its plan as producer_notes.md and puts it to the director, who can approve it, ask for changes or edit it in place; the agent then works from the file. An unanswered review goes ahead as written. Ignored with --auto, where nobody is there to read it. Not kept across --reset unless given again.")]
+    public bool Review { get; set; }
+
     [Option("inline-manuals", Required = false, HelpText = "The default, and kept so that commands which ask for it still parse: the workflow's judgment manuals are written into the instructions file — for Claude Code as files under manuals/ that CLAUDE.md imports. See --no-inline-manuals.")]
     public bool InlineManuals { get; set; }
 

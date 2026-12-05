@@ -636,7 +636,8 @@ public class CanvasRenderingContext2D
         var box = m.MapRect(local);
         var scale = MathF.Sqrt(MathF.Abs(m.ScaleX * m.ScaleY - m.SkewX * m.SkewY));
         if (paint.Color.Alpha > 0 || paint.Shader is not null)
-            Canvas.RecordText(layout.Linear, box, size * scale, MathF.Abs(m.SkewX) < 1e-4f && MathF.Abs(m.SkewY) < 1e-4f);
+            // Latin Modern Math's capital height, 683 of its 1000 units.
+            Canvas.RecordText(layout.Linear, box, size * scale, MathF.Abs(m.SkewX) < 1e-4f && MathF.Abs(m.SkewY) < 1e-4f, 0.683f * size * scale);
 
         var result = EquationToolkit.Describe(layout);
         (result["x"], result["y"], result["x2"], result["y2"]) = (local.Left, local.Top, local.Right, local.Bottom);
@@ -902,7 +903,9 @@ public class CanvasRenderingContext2D
             var m = Canvas.SkCanvas.TotalMatrix;
             var box = Clipped(m.MapRect(new SKRect(startX, baseline + metrics.Ascent, startX + line.Width, baseline + metrics.Descent)));
             var scale = MathF.Sqrt(MathF.Abs(m.ScaleX * m.ScaleY - m.SkewX * m.SkewY));
-            if (!box.IsEmpty) Canvas.RecordText(text, box, font.Size * scale, MathF.Abs(m.SkewX) < 1e-4f && MathF.Abs(m.SkewY) < 1e-4f);
+            if (!box.IsEmpty)
+                Canvas.RecordText(text, box, font.Size * scale, MathF.Abs(m.SkewX) < 1e-4f && MathF.Abs(m.SkewY) < 1e-4f,
+                    PosterTypeAudit.CapShare(font.Typeface) * font.Size * scale);
         }
     }
 
