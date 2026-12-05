@@ -47,8 +47,8 @@ internal sealed class MotionNoiseLayer : MotionLayer
 
     #region Fields
     /// <summary>Synfig's <c>SmoothType</c> names, by number; fast spline (5) is chosen for spline when nothing moves.</summary>
-    private static readonly string[] Smooths = ["nearest", "linear", "cosine", "spline", "cubic"];
-    private const int Spline = 3, Cubic = 4, FastSpline = 5;
+    internal static readonly string[] Smooths = ["nearest", "linear", "cosine", "spline", "cubic"];
+    internal const int Spline = 3, Cubic = 4, FastSpline = 5;
 
     private readonly (double Pos, double[] Color)[] stops;
     private readonly (float R, float G, float B, float A)[] lut;
@@ -98,7 +98,7 @@ internal sealed class MotionNoiseLayer : MotionLayer
                     continue;
                 }
                 // One octave of Pixel: the cell, clamped, folded or mapped to 0…1, then the packed colour.
-                var value = Math.Clamp(Cell(5, (int)MathF.Floor(px / sx * scale), (int)MathF.Floor(py / sy * scale), t0), -1f, 1f);
+                var value = Math.Clamp(Cell(seed, 5, (int)MathF.Floor(px / sx * scale), (int)MathF.Floor(py / sy * scale), t0), -1f, 1f);
                 value = turbulent ? MathF.Abs(value) : value / 2 + 0.5f;
                 line[col] = packed[(int)MathF.Round(Math.Clamp(value, 0, 1) * (packed.Length - 1))];
             }
@@ -123,8 +123,8 @@ internal sealed class MotionNoiseLayer : MotionLayer
         float value = 0, opacity = 0;
         for (var i = 0; i < detail; i++)
         {
-            value = Math.Clamp(Noise(mode, (detail - i) * 5, x, y, t) + value * 0.5f, -1f, 1f);
-            if (alpha) opacity = Math.Clamp(Noise(mode, 3 + (detail - i) * 5, x, y, t) + opacity * 0.5f, -1f, 1f);
+            value = Math.Clamp(Noise(seed, mode, (detail - i) * 5, x, y, t) + value * 0.5f, -1f, 1f);
+            if (alpha) opacity = Math.Clamp(Noise(seed, mode, 3 + (detail - i) * 5, x, y, t) + opacity * 0.5f, -1f, 1f);
             if (turbulent)
             {
                 value = MathF.Abs(value);
@@ -152,7 +152,7 @@ internal sealed class MotionNoiseLayer : MotionLayer
     }
 
     /// <summary>Synfig's <c>RandomNoise(salt, x, y, t)</c>: one lattice cell's value, −1 to 1.</summary>
-    private float Cell(int salt, int x, int y, int t)
+    internal static float Cell(int seed, int salt, int x, int y, int t)
     {
         unchecked
         {
@@ -163,7 +163,7 @@ internal sealed class MotionNoiseLayer : MotionLayer
     }
 
     /// <summary>Synfig's <c>RandomNoise(smooth, subseed, x, y, t)</c>, unlooped: the lattice interpolated by <paramref name="mode"/>.</summary>
-    private float Noise(int mode, int salt, float xf, float yf, float tf)
+    internal static float Noise(int seed, int mode, int salt, float xf, float yf, float tf)
     {
         var (x, y, t) = ((int)MathF.Floor(xf), (int)MathF.Floor(yf), (int)MathF.Floor(tf));
         var (tm1, t0, t1, t2) = (t - 1, t, t + 1, t + 2);
@@ -184,7 +184,7 @@ internal sealed class MotionNoiseLayer : MotionLayer
                     for (var j = 0; j < 4; j++)
                     {
                         var cell = 0f;
-                        for (var k = 0; k < 4; k++) cell += Cell(salt, x - 1 + j, y - 1 + i, ts[k]) * wt[k];
+                        for (var k = 0; k < 4; k++) cell += Cell(seed, salt, x - 1 + j, y - 1 + i, ts[k]) * wt[k];
                         rowSum += cell * wx[j];
                     }
                     sum += rowSum * wy[i];
@@ -197,7 +197,7 @@ internal sealed class MotionNoiseLayer : MotionLayer
                 var sum = 0f;
                 for (var i = -1; i <= 2; i++)
                     for (var j = -1; j <= 2; j++)
-                        sum += Cell(salt, i + x, j + y, 0) * (R(i - a) * R(b - j));
+                        sum += Cell(seed, salt, i + x, j + y, 0) * (R(i - a) * R(b - j));
                 return sum;
             }
             case Spline:
@@ -208,7 +208,7 @@ internal sealed class MotionNoiseLayer : MotionLayer
                 for (var k = -1; k <= 2; k++)
                     for (var i = -1; i <= 2; i++)
                         for (var j = -1; j <= 2; j++)
-                            sum += Cell(salt, i + x, j + y, ts[k + 1]) * (R(i - a) * R(b - j) * R(k - c));
+                            sum += Cell(seed, salt, i + x, j + y, ts[k + 1]) * (R(i - a) * R(b - j) * R(k - c));
                 return sum;
             }
             case 2 or 1:
@@ -222,16 +222,16 @@ internal sealed class MotionNoiseLayer : MotionLayer
                 }
                 var (d, e) = (1f - a, 1f - b);
                 if (t == tf)
-                    return Cell(salt, x, y, t0) * (d * e) + Cell(salt, x + 1, y, t0) * (a * e)
-                        + Cell(salt, x, y + 1, t0) * (d * b) + Cell(salt, x + 1, y + 1, t0) * (a * b);
+                    return Cell(seed, salt, x, y, t0) * (d * e) + Cell(seed, salt, x + 1, y, t0) * (a * e)
+                        + Cell(seed, salt, x, y + 1, t0) * (d * b) + Cell(seed, salt, x + 1, y + 1, t0) * (a * b);
                 var (c, f) = (tf - t, 1f - (tf - t));
-                return Cell(salt, x, y, t0) * (d * e * f) + Cell(salt, x + 1, y, t0) * (a * e * f)
-                    + Cell(salt, x, y + 1, t0) * (d * b * f) + Cell(salt, x + 1, y + 1, t0) * (a * b * f)
-                    + Cell(salt, x, y, t1) * (d * e * c) + Cell(salt, x + 1, y, t1) * (a * e * c)
-                    + Cell(salt, x, y + 1, t1) * (d * b * c) + Cell(salt, x + 1, y + 1, t1) * (a * b * c);
+                return Cell(seed, salt, x, y, t0) * (d * e * f) + Cell(seed, salt, x + 1, y, t0) * (a * e * f)
+                    + Cell(seed, salt, x, y + 1, t0) * (d * b * f) + Cell(seed, salt, x + 1, y + 1, t0) * (a * b * f)
+                    + Cell(seed, salt, x, y, t1) * (d * e * c) + Cell(seed, salt, x + 1, y, t1) * (a * e * c)
+                    + Cell(seed, salt, x, y + 1, t1) * (d * b * c) + Cell(seed, salt, x + 1, y + 1, t1) * (a * b * c);
             }
             default:
-                return Cell(salt, x, y, t0);
+                return Cell(seed, salt, x, y, t0);
         }
 
         static void Weights(float d, Span<float> into)

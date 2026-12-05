@@ -655,6 +655,12 @@ is Synfig's, and the craft follows from it:
 - **Step time on purpose, not by accident: `comp.posterizeTime({ fps: 12 })`.** Motion on twos reads as drawn and
   deliberate; smooth motion reads as machine. Put the drawn layers under it and the camera or the type above, and the
   film reads as hand-made inside a modern frame.
+- **Draw the line by hand too: `comp.roughen()` at the top of the drawing's group.** A vector line is perfectly true and
+  perfectly still between moves, which is the other half of the machine look. Roughen pushes its edges a pixel or two
+  and, with its default `boil: 12`, redraws that roughness twelve times a second, so a held drawing stays alive the way
+  a hand-drawn hold does. Keep it subtle: the default swing reads as a pen, and doubling it reads as a tremor. Leave
+  out of the group what must stay exact, such as type a viewer reads, a photograph, or a chart's values;
+  `comp.noiseDistort` is the control underneath, for a field of your own.
 - **Tip, turn and lay type on a surface with a corner pin: `comp.warp({ from, to })`.** Four keyed corners put a card
   on a table, swing a poster into place, or set a line on a wall in perspective; the pinned layers stay vectors, so the
   type stays sharp.

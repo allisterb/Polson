@@ -4741,6 +4741,7 @@ comp.render(1);
 - `comp.switch({ active, ...the group's options })` → a group that **shows one of its layers at a time**, chosen by the layer's `desc`. `active` is a name, or held keys `[{ time, value: name }, ...]` or `[[time, name], ...]`; names do not blend, so each key holds until the next, and the name changes on the key's time. `''` shows nothing. Where two layers share a name the topmost (last added) shows. A name no layer has is **refused when the switch first draws, listing the names it has**. The keys are read at the switch's own time, not its children's dilated clock. For a mouth chart, a hand's poses, or a feature drawn in detail for the close-up and plainly for the wide shot: draw each once, name it, key which shows, and drive them all from the same nodes so the performance carries across the change. Synfig's switch layer, written to `.sif` as one (every frame agrees with `synfig`, including frames exactly on a key); in SVG each layer's `display` is animated, so a switch whose layers blend other than by compositing is refused there.
 
 - `comp.blur({ size?, type?, amount?, desc? })` — **blurs everything below it in its stack**, Synfig's blur layer. `size` is in the composition's units — **pixels, unless the composition's `view` says otherwise** — a number for both axes or `[x, y]`, default `6`, and keyable: a focus pull, a title that blurs in, a soft dissolve are a keyed `size`. Visible blur starts at a few units: 2 softens an edge, 12–20 is a strong focus pull at 1280 × 720. `type` is `'gaussian'` (default), `'fastGaussian'`, `'box'` or `'cross'`; `'disc'` is not ported yet and is refused. Like Synfig's it **stops at its own group**, so put it in a group with what it should soften, and it reads what lies beyond the frame's edge, so a blurred full-frame fill stays full to the corner. It replaces the stack at full `amount` and fades back to the sharp one as `amount` falls; it takes no `blend`.
+- `comp.noiseDistort({ displacement?, size?, seed?, smooth?, detail?, speed?, turbulent?, boil?, amount?, desc? })` — **pushes everything below it in its stack by noise**, Synfig's noise distort layer; `comp.roughen(options?)` is a hand-made line built on it. See *Hand-made line* below.
 
   ```javascript
   const n = Motion.nodes;
@@ -4971,6 +4972,29 @@ An **alpha matte** needs no key: a shape, then the picture `'onto'` it, in a gro
 ### Stepped time — `comp.posterizeTime({ fps })`
 
 **Steps time for everything below it in its stack**: those layers see `floor(t × fps) / fps`, so at `fps: 12` on a 24 fps film they move on twos, the stepped look of hand animation, while layers above it stay smooth. `fps` keys; 0 holds the start. It stops at its own group. Synfig's stroboscope layer, written to `.sif` as one (every frame of a 24 fps second agrees with `synfig`, steps included). `text.boundsAt` reports the stepped position. SVG: refused.
+
+### Hand-made line — `comp.roughen` and `comp.noiseDistort`
+
+**A drawn line that looks drawn**: edges that are not quite true, and with `boil` a line that is redrawn several times a second, as each frame of hand animation is drawn again. Both work on **everything below them in their stack**, like a blur, and stop at their own group, so **put them at the top of a group holding the drawing**, and keep out of it what must stay exact: type a learner reads, a photograph, a chart's data.
+
+- `comp.roughen({ edge?, wobble?, boil?, seed?, desc? })` — `edge` is how far edges are pushed, the whole swing in units (1.5 px at 720 lines, scaled with the frame), over a few pixels, which reads as a pen's edge; `wobble` bends lines over a longer stretch (3 px at 720, over about 90); `boil` (12) is how many times a second both are redrawn, **12 is a hand on twos** and 8 is looser, and 0 holds them still. `seed` picks the pattern. Either of `edge` and `wobble` at 0 is left out; both at 0 is refused. Two `noiseDistort`s, the wobble's then the edge's.
+- `comp.noiseDistort({ displacement?, size?, seed?, smooth?, detail?, speed?, turbulent?, boil?, amount?, desc? })` — **Synfig's noise distort**, and the control under `roughen`. Each point of the stack below is read from where two noise fields push it: `displacement` is the whole swing, half each way, a number or `[x, y]` (15); `size` the coarsest feature, as `comp.noise`'s (60); `smooth`, `detail`, `speed` and `turbulent` are `comp.noise`'s. **`boil`** steps the seed that many times a second, so the field is a new one each step and holds between; it is written to `.sif` as Synfig's seed keyed in constant steps, which Synfig draws the same way. `boil` and `speed` (a smooth drift) are not taken together. At full `amount` it replaces the stack below; it fades to it as `amount` falls, and takes no `blend`.
+
+```javascript
+// A Venn diagram drawn by hand: its circles roughened and boiling on twos, the caption outside the group left clean.
+const comp = Motion.composition({ width: 1280, height: 720, fps: 24, duration: 2 });
+comp.fill({ color: '#f4efe6' });
+const drawing = comp.group({ desc: 'drawing' });
+for (const [x, color] of [[540, '#e6394640'], [740, '#457b9d40']]) {
+    drawing.circle({ origin: [x, 330], radius: 170, color });
+    drawing.outline({ path: `M${x - 170} 330 a170 170 0 1 0 340 0 a170 170 0 1 0 -340 0`, width: 5, color: '#1b1b1b' });
+}
+drawing.roughen();                                                    // at the top of the group: it works on what is below it
+comp.text({ text: 'Two sets that share some members', family: 'Arial', size: 40, origin: [640, 600], color: '#1b1b1b' });
+comp.render(1);
+```
+
+**Checked against Synfig.** Still, drifting, turbulent and boiling fields, and a slow one, each differ from `synfig` 1.5.5's own noise distort in under 0.1% of pixels by more than 24 levels. **Cost**: it works only where its group has ink, and copies any patch that is one flat colour out to the swing, so a line drawing pays for its lines: about 45 ms a frame at 1080p for a diagram across the whole frame, both of `roughen`'s layers, under half that at 720p. A slow field is computed on a coarser grid and interpolated, within a twentieth of a pixel. `boundsAt` and `comp.texts()` report the shapes undistorted. SVG: refused.
 
 ### Shadows — `comp.shadow(options?)`
 
