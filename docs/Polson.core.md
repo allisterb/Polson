@@ -4785,6 +4785,7 @@ comp.render(1);
   - `counter.valueAt(t)` → `number` and `counter.textAt(t)` → `string` — the value at `t` (the number's own stack's time) and the string it shows then.
   - `counter.boundsAt(t, { frame? })` and `counter.settledAt(from?, { frame? })` — as a text's: the ink box of the digits shown, and when it stops counting and moving.
   - `comp.texts()` lists it **by the values it holds**: each value shown for at least half a second is an item of its own, `kind: 'number'`, typically the start and the end. The count between them is not listed, since a figure caught mid-count is not a claim, and `Verify.film` does not call a reading taken mid-count a stray. Hold a value you want read: half a second makes it a claim, two seconds gives the watcher time to read it.
+- `comp.callout({ target, text, family, ... })` → `callout` — a label with a hand-drawn arrow that writes on to what it names, placed clear of the drawing and inside title-safe; `callout.problems` says what it still covers or crosses. See *Callouts* below.
 
 ### Type — `comp.text(options)`
 
@@ -5408,6 +5409,33 @@ comp.render(1);
 ```
 
 - `speech.poses({ scale? })` → **Preston Blair's ten mouths as Action Unit poses**, for a face to speak with its own mouth: `comp.face({ ..., poses: line.poses(), channels: line.weights() })`. `O` is `AU22` over a dropped jaw, `U` and `WQ` the pucker, `MBP` the presser, `FV` the tucked lower lip, `AI`, `E`, `etc` and `L` opening and stretching. `scale` (1, from 0 to 2) opens every mouth more or less, a mumble to a shout, and touches only the opening units, so a loud `m` still closes. Blair's set only; the unit sets are the studio's, tuned by eye, and `L` has no tongue, since the face draws none. Add other channels beside the weights, `Object.assign({ AU45: blinks }, line.weights())`.
+
+### Callouts — `comp.callout(options)`
+
+**A label with a hand-drawn arrow to what it names**: the part of a diagram the narration is on, a region of a photograph, a term in an equation. The label fades in, the arrow writes on from it to the target, and its open head is drawn as it arrives; so the eye goes from the word to the thing. It is made of a text and two outlines in a group of its own, so it fades, moves and exports to `.sif` and SVG, and the label is listed by `comp.texts()` and read back with the film.
+
+- `comp.callout({ target, text, family, weight?, size?, color?, arrowColor?, width?, at?, side?, reach?, gap?, start?, draw?, lead?, end?, bend?, rough?, seed?, desc? })` → `callout`
+  - `target` — a point `[x, y]`, a box `{ x, y, width, height }` (what `boundsAt` returns), or the `desc` of a layer or group in this stack, measured when the callout starts. **The arrow stops `gap` short of the ellipse inscribed in the target's box**, which is a circle's rim and a word's ends, or of a point.
+  - **Where the label goes.** Without `at`, it is placed on the side of the target that keeps it **inside title-safe and off other ink** for as long as it shows, trying the side facing away from the frame's centre first, then each side further out, so a longer arrow is drawn only when nothing nearer is clear. `side` picks one: `'right'`, `'upperRight'`, `'above'`, `'upperLeft'`, `'left'`, `'lowerLeft'`, `'below'` or `'lowerRight'` (`'auto'` is the default). `at` puts the label's centre there instead. `reach` is how far the label stands from the target's box (2.2 × `size`).
+  - **Type.** `size` is the em (5% of the frame's height by default: 36 px at 720 lines, 54 at 1080); below 16 px per 720 lines it is refused, the smallest the read-back's watcher reads. `color` is the label's and the arrow's (`'#1b1b1b'`), `arrowColor` the arrow's alone, `width` the stroke (8.5% of `size`).
+  - **Timing**, in this stack's seconds. `start` (0) is when it begins, `draw` (0.6) how long the arrow takes to write on. `lead: 'label'` (default) fades the label in over 0.3 s, then draws the arrow; `lead: 'arrow'` draws the arrow first and the label after. `end` fades the whole callout out over 0.3 s from then; without it, it stays.
+  - **The hand.** `bend` (0.18) bows the shaft by that share of its length, upward on screen, or away from the frame's centre for an arrow drawn up or down; 0 is straight. `rough` (0.3, 0 to 1) nudges the curve and the head's wings off the true. `seed` sets the nudges; by default they follow from the words, so the same callout is drawn the same way in every run.
+- `callout.problems` → `string[]` — **what is wrong with it, measured each time it is read** against everything in the stack then: the label outside title-safe, the label covering other ink, the arrow crossing another text, the callout off the frame, each with what it covers or crosses and when. Shapes covering two fifths of the frame or more count as grounds and are left out. **Read it after the rest of the scene is drawn**: a callout placed before the shape it ends up covering cannot have avoided it.
+- `callout.side` (the side it took, or `'given'` for `at`), `callout.box` (the label's `{ x, y, width, height }`), `callout.tail` and `callout.tip` (where the arrow starts and points, `[x, y]`), `callout.shown` (when everything is drawn), `callout.label` (the text) and `callout.group` (to move or fade it with something else).
+
+```javascript
+// A Venn diagram whose regions are named as the narration reaches them.
+const comp = Motion.composition({ width: 1280, height: 720, fps: 24, duration: 6 });
+comp.fill({ color: '#f4efe6' });
+comp.circle({ origin: [540, 380], radius: 170, color: '#e6394655', desc: 'set A' });
+comp.circle({ origin: [740, 380], radius: 170, color: '#457b9d55', desc: 'set B' });
+const both = comp.callout({ target: [640, 380], text: 'A ∩ B', family: 'Arial', start: 0.5 });   // placed where it covers neither circle
+const onlyA = comp.callout({ target: 'set A', text: 'only in A', family: 'Arial', start: 2, end: 5 });
+for (const c of [both, onlyA])
+    if (c.problems.length) console.warn(c.problems.join(' '));
+log(`${both.side} ${onlyA.side}`);
+comp.render(3);
+```
 
 ### Matched moves — `Motion.match`
 

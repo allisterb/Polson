@@ -349,6 +349,14 @@ to the other, which a cut to the new arrangement throws away. `Motion.match` mov
 given as data, `Layout.tree`'s nodes among them, and by default brings in what is new only once the moves have settled,
 so nothing fades in over a part still passing through its place.
 
+**Pointing is staging too: name the thing, then lead the eye to it.** When the narration reaches one part of a diagram,
+the part is still and so is everything around it, and nothing tells the eye which one is meant. A line that draws itself
+from a word to the part is the one thing moving, so the eye follows it there. `comp.callout` does this: the label, then
+an arrow writing on from it to the target, its label placed off the drawing and inside title-safe. One callout at a
+time, as with any other idea; read `callout.problems` once the scene is drawn, since a label that covers a shape added
+after it was placed is a callout that has upstaged the drawing. (The order, word before arrow, is this studio's choice;
+§2.4 says only that the eye must be sent to one place.)
+
 ### 5g. Follow-through, overlap, and the order of keying
 
 **Overlap, do not queue.** Beats that abut exactly read as a list of events. Start the next one slightly before the

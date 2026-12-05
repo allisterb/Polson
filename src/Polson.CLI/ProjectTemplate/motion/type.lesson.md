@@ -409,7 +409,12 @@ E. Mayer's (*Multimedia Learning*); the book is not in `reference/`, so they are
 - **Every scene has a picture made of the material's content**: a diagram, a process, a table, a worked example. A scene
   of words alone is a slide.
 - **Labels on the parts, not in a legend**: a part's name sits beside it, with a leader line if needed, so the eye never
-  hunts between a key and the thing.
+  hunts between a key and the thing. A label with a leader is `comp.callout({ target, text, family, start })`: the word
+  appears as the voice says it and an arrow draws itself to the part. Name the target by its `desc` (or give its point),
+  leave the side to it, and let it find room clear of the drawing and inside title-safe. Its default `size` is a
+  screen's, not a classroom's: give it the back-row size below. **Once the scene is drawn, put
+  each callout's `problems` to `Stage.check`**; an empty list is the pass. A label at the classroom floor that cannot
+  find room says so there, and the remedy is a smaller drawing or fewer labels at once, never smaller type.
 - **Point at what the voice names**: as the voice reaches a part, that part lights (the accent, or a glow) and the rest
   dims; one cue at a time.
 - **Build, never dump**: a diagram arrives part by part with the explanation; the whole is shown together only once
