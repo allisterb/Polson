@@ -355,4 +355,50 @@ public class LayoutToolkitTests : TestsRuntime
             """));
     }
     #endregion
+
+    #region Trees
+    /// <summary>
+    /// A word's morphemes as a tree: each parent centred over its children, siblings apart by the gap, levels apart by
+    /// the level gap, the whole centred in its rectangle, and every link from a parent's foot to a child's head.
+    /// </summary>
+    [Fact]
+    public void TestATreeCentresEachParentOverItsChildren()
+    {
+        Assert.Equal("centred 30 100 elbow true 660 1:4", Text("""
+            const t = Layout.tree(Layout.rect(0, 0, 1000, 400),
+                { name: 'unsystematic', children: ['un-', { name: 'systematic', children: ['system', '-atic'] }] },
+                { size: [200, 60], gap: 30, levelGap: 40 });
+            const n = t.nodes;
+            const mid = b => b.x + b.width / 2;
+            const centred = Math.abs(mid(n['unsystematic']) - (mid(n['un-']) + mid(n['systematic'])) / 2) < 0.01
+                && Math.abs(mid(n['systematic']) - (mid(n['system']) + mid(n['-atic'])) / 2) < 0.01;
+            const e = t.edges.find(e => e.to === '-atic');
+            `${centred ? 'centred' : 'off'} ${n['-atic'].x - n['system'].x2} ${n['system'].y - n['systematic'].y}`
+                + ` elbow ${e.y1 === n['systematic'].y2 && e.y2 === n['-atic'].y && e.elbow.length === 4} ${t.bounds.width}`
+                + ` ${t.fits ? 1 : 0}:${t.edges.length}`;
+            """));
+    }
+
+    /// <summary>Sideways, a wide node, and a tree too big for its rectangle: placed anyway, and said not to fit.</summary>
+    [Fact]
+    public void TestATreeRunsSidewaysAndSaysWhenItDoesNotFit()
+    {
+        Assert.Equal("right true false", Text("""
+            const t = Layout.tree(Layout.rect(0, 0, 300, 100), { name: 'A', size: [80, 30], children: ['B', 'C', 'D'] },
+                { direction: 'right', size: [60, 40] });
+            const n = t.nodes;
+            `${n['B'].x > n['A'].x2 ? 'right' : 'wrong'} ${n['B'].x === n['C'].x && n['C'].y > n['B'].y2} ${t.fits}`;
+            """));
+    }
+
+    /// <summary>Names key the result, so a repeated one is refused rather than one node silently overwriting another.</summary>
+    [Fact]
+    public void TestATreeRefusesARepeatedName()
+    {
+        var result = new JsDrawingEngine().Execute("Layout.tree(Layout.rect(0, 0, 100, 100), { name: 'a', children: ['b', 'b'] });",
+            100, 100, null, "png", 100);
+        Assert.False(result.Success);
+        Assert.Contains("'b' is used twice", result.Error);
+    }
+    #endregion
 }

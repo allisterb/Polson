@@ -19,7 +19,8 @@ lesson's material is the teacher's authority, not evidence to be weighed: it is 
 
 The material, in `documents/` (find it with `Documents.list()`); the lesson, as the syllabus names it; who is learning;
 **the questions to answer**, numbered, or none; whether the film gives the answers or leaves them for the class; how far
-it may go beyond the material; the look; where it is shown; the length; narration. Fill the brief table in `brief.md`
+it may go beyond the material; whether the people and inventions it names are pictured; the look; where it is shown; the
+length; narration. Fill the brief table in `brief.md`
 with these rows in place of the film ones, and ask for what is missing:
 
 | Parameter | Value |
@@ -30,6 +31,7 @@ with these rows in place of the film ones, and ask for what is missing:
 | The questions, numbered, in the teacher's words — or *proposed from the material* | |
 | The answers — Give the answers, or Leave them for the class (*Give the answers* when unsaid) | |
 | Beyond the material — Only the material, or Examples of our own, marked (*Only the material* when unsaid) | |
+| People and inventions — Photographs, credited, or Named in type only (*Photographs, credited* when unsaid) | |
 | Look — Our own design, or Match the material's look (*Our own design* when unsaid) | |
 | Shown on — the room, or a screen up close (*Classroom* when unsaid) | |
 | Length (two minutes by default) and narration (Enabled, or Disabled) | |
@@ -188,8 +190,9 @@ Stage.check('no line drops its sentence\'s qualifiers', dropped.length === 0, dr
 - **Define each term the first time it appears**, in the material's definition, on screen as well as in the voice.
 - **Words at the learners' level**, as the brief describes them: short sentences, the material's vocabulary, no jargon
   it has not introduced.
-- **No real person in pictures**: a person the material names appears in type, by name and role as given, unless the
-  teacher supplies a picture in `documents/`. No invented portrait of a historical figure.
+- **A real person is pictured only by a photograph**: one the teacher supplies in `documents/`, or one `Photo.of`
+  delivers under *People and inventions*, below. Never a generated, drawn or traced likeness, and never an image URL of
+  your own; without a photograph, a person appears in type, by name and role as the material gives them.
 - **Colour never carries meaning alone.** Some learners cannot tell red from green: every colour that codes something is
   paired with a label, a shape or a position, and a concept keeps its colour for the whole film. Contrast 4.5 : 1 for
   text.
@@ -206,6 +209,68 @@ The brief's `- Beyond the material:` line, **Only the material** when it has non
   a worked sum, a second case of a rule it states — and nothing else. It is labelled **Example** on screen, its every
   figure is computed in the script (passed to the read-back as `computed`, with its working), and it is marked `own` in
   `SCENES`. It never states a new fact about the world: no statistic, date, place, person or event. Q1 lists every one.
+
+### People and inventions — photographs, credited
+
+The brief's `- People and inventions:` line, **Photographs, credited** when it has none. **Named in type only**: no
+photographs; each appears by name, as the material gives it.
+
+**Photographs, credited**: a person, invention, machine or artefact **the material names** may be shown in a
+photograph from Wikimedia Commons, through `Photo.of`, which refuses an ambiguous name, a subject whose description lacks
+the word you expect, and a file with no stated licence. What may be pictured:
+
+- **Only what the material names, where it carries a scene**: the person a rule or a method is named after, the
+  invention a chapter is about. Never decoration, and never someone the material does not mention, however famous.
+- **Named things, never concepts.** What the lesson teaches (a Venn diagram, a cell, the water cycle) is drawn from the
+  material, as every scene is: a Commons picture of a concept carries labels and claims nobody checked, often in another
+  language. Ask for the thing by the material's name for it (*Difference engine*, not *calculator*): a general name
+  brings back a modern example, and *Telephone* returns a 2012 handset.
+
+Fetch them in one script, with the material's own word for what each is:
+
+```javascript
+// Each person or invention the material names: its name as the material gives it, its word for what it is, its page.
+const PICTURED = [{ name: 'John Venn', expect: 'logician', page: 3 }];
+const photos = {};
+for (const p of PICTURED) {
+    const photo = await Photo.of(p.name, { expect: p.expect, width: 960,
+        requireLicence: ['Public domain', 'CC0', 'CC BY', 'CC BY-SA'] });
+    if (!photo.success) { log(`${p.name}: ${photo.failureName}, named in type instead. ${photo.remedy}`); continue; }
+    const whole = /SA/.test(photo.licence.name);         // share-alike: shown whole, never tinted or cropped
+    log(`${p.name}: "${photo.subject.description}", ${photo.licence.name}${whole ? ', shown whole' : ''}, ${photo.creditLine()}`);
+    photos[p.name] = { photo, whole };
+}
+
+// The archival treatment, for a public-domain, CC0 or CC BY photograph: greyscale, tinted to the film's ink.
+function archival(photo, w, h, ink) {
+    const c = createCanvas(w, h), ctx = c.getContext('2d');
+    const s = Math.max(w / photo.width, h / photo.height);      // cover the frame, cropped from the top: a face sits high
+    ctx.filter = 'grayscale(1) contrast(110%)';
+    ctx.drawImage(Skia.Image.fromDataUrl(photo.toDataUri()), (w - photo.width * s) / 2, 0, photo.width * s, photo.height * s);
+    ctx.filter = 'none';
+    ctx.globalCompositeOperation = 'color'; ctx.fillStyle = ink; ctx.fillRect(0, 0, w, h);
+    return c;                                                   // comp.image({ image: archival(...), tl, br })
+}
+```
+
+- **A refusal is final**: the picture is left out and the name is set in type. Never retry under a looser name, a
+  different `expect` or a relaxed licence until something comes back: that is how a stranger's face gets a caption.
+- **Check identity against the material**: read each `subject.description` beside what the material says. A role or a
+  period that disagrees is a different subject, however right the picture looks. **Look at every photograph before it
+  is placed**: a lead image can be a statue, a signature, a building named after them, or a modern replica.
+- **The caption is the material's**: the name as it gives it, and a role or dates only where it gives them. Dates from
+  the photograph's description are not the material's and stay off the screen.
+- **Share-alike photographs are shown whole**, fitted inside a frame with the paper showing around them, never tinted,
+  cropped or cut out: changing one would put its licence on what we made of it.
+- **In the film**: one photograph held per scene, framed on the paper, with at most one slow push-in (5% over the scene)
+  and never while its caption is being read. Never animated, never cut out of its background, never placed in a scene
+  as though the person were there.
+- **Credits**: every line of `Photo.credits()` on the end card, each its own text with `desc: 'small print'`, exactly as
+  returned. The read-back knows each one as the photograph's credit; a credit retyped or merged into one line comes back
+  unsourced. The same lines go in `teacher_notes.md`. Lettering inside a photograph (a museum placard) reads as a
+  stray: look at its frame, then `Verify.stray(n, 'pictured', 'the placard in the photograph of …')`.
+- **The teacher confirms them in Q1**: each photograph, its description and its licence. Without an answer it is used,
+  and listed in `teacher_notes.md` under *For the teacher to check*.
 
 ### Mathematics in the material — every result computed, never read
 
@@ -301,7 +366,7 @@ The film is **title → key terms → one scene per question → recap → end c
 4. **Recap** (5–10 s): every question in one frame — with its one-line answer under *Give the answers*, or as *"Can you
    answer these?"* under *Leave them for the class*.
 5. **End card** (4 s): the material used — its title as it gives it and the pages — and *"Made from <the material> for
-   <the lesson>"*. No school name, logo or teacher's name unless the brief gives one.
+   <the lesson>"*, and every photograph's credit. No school name, logo or teacher's name unless the brief gives one.
 
 **Each question's scene is one encoded part**, and a part boundary falls on its first frame, so the teacher's notes can
 give every question's start time and a teacher can skip to it. A part too long to encode in one script is split at a
@@ -349,6 +414,11 @@ E. Mayer's (*Multimedia Learning*); the book is not in `reference/`, so they are
   dims; one cue at a time.
 - **Build, never dump**: a diagram arrives part by part with the explanation; the whole is shown together only once
   every part has been named.
+- **A picture that regroups moves its own parts**: a word's parts in a row becoming its tree, a list sorting into
+  groups, a term travelling to the part it names. Lay out each state as data (`Layout.tree` for a hierarchy,
+  `Layout.grid` or `Layout.columns` for rows) and move between them with `Motion.match`: each part glides to its new
+  place and what is new arrives once they have settled. Never key the cards one by one, and never cut to a new
+  diagram where the old one could have become it: the move is the explanation.
 - **Figures arrive whole** — never a counter ticking up, never a character cascade on a number; **cuts and wipes, not
   dissolves**; no motion blur on text; one slow camera move a scene at most, **never while something is being read**.
 - **Two texts never touch, and every text is title-safe**, checked at each scene's key moment before encoding.
@@ -367,7 +437,7 @@ them (`Locale.number`), **never a currency or a unit converted**.
 
 **`Verify.film(comp, 'output.mp4', { computed })`** is the instructions' read-back. Every text on screen must come back with
 a source: `document` with its page for the material's words and figures, `brief` for the questions as the teacher typed
-them, `computed` with its working for an example of your own. A line that comes back as `own words` was confirmed in
+them, `computed` with its working for an example of your own, `photo credit` for a line of `Photo.credits()`. A line that comes back as `own words` was confirmed in
 Stage 1b, and `teacher_notes.md` carries its quote. An `unsourced figure` comes off the screen. The check records its own
 verdict; do not write one for it.
 
@@ -383,8 +453,10 @@ At the project root, in plain words. It is the film's companion and the answer k
    in the script — the working as the material would set it out, and the result. Where the material prints answers,
    whether they agree.
 4. **For the teacher to check**: every point that looked wrong or out of date (quoted, paged, and left off the screen),
-   every question the material did not answer, every reading of a diagram or photo the teacher has not confirmed, and
-   every symbol whose reading the teacher has not confirmed.
+   every question the material did not answer, every reading of a diagram or photo the teacher has not confirmed,
+   every symbol whose reading the teacher has not confirmed, and every photograph the teacher has not confirmed, with
+   its description and licence.
+6. **Photographs**: each one, what it pictures, its credit line, and where it came from (`photo.sourceUrl`).
 5. **What the film leaves out**: the material's other ideas, one line each with its page, so the teacher knows what it
    does not cover.
 
@@ -394,6 +466,7 @@ At the project root, in plain words. It is the film's companion and the answer k
   their pages, or the skills an exercise set needs with every exercise under its skill; each with the material's
   answer, quote and page, its terms, its figures marked found or not, and how each symbol was read; the
   scene list with its length per scene and what does not fit; every example of our own; every point that looked wrong;
+  under *Photographs, credited*, each photograph with its description and licence, and each name left in type with why;
   under *Match the material's look*, the swatches.
 - **Q2** the pace and the voice, for these learners: proposed from the brief's description of them.
 - **Q3** and **Q4** as the instructions say: the design board, then the sheet.

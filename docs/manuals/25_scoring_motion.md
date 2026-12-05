@@ -343,6 +343,12 @@ still scene it goes to what moves; in a busy scene, to what is still.** In Luxo 
 at a time, and the other's motion was turned down to let it. And **stage in silhouette**: an action that would read only
 in front of the body is moved to the side, where its outline carries it.
 
+**A layout change is staged the same way: what stays moves, then what is new arrives.** When one arrangement becomes
+another (parts in a row regrouping as a tree, a list sorted into groups), the parts the two share carry the eye from one
+to the other, which a cut to the new arrangement throws away. `Motion.match` moves every named part between layouts
+given as data, `Layout.tree`'s nodes among them, and by default brings in what is new only once the moves have settled,
+so nothing fades in over a part still passing through its place.
+
 ### 5g. Follow-through, overlap, and the order of keying
 
 **Overlap, do not queue.** Beats that abut exactly read as a list of events. Start the next one slightly before the

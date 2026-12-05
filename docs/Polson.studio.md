@@ -797,6 +797,7 @@ Checks a finished film (`Verify.film`) or a still (`Verify.image`) three ways, a
   - **`computed`**: a figure you computed, which you pass with its working;
   - **`web`**: a fact no document holds, which you state in `sources` and the check verifies on the web;
   - **`scale`**: an axis label you declare, such as a tick or a scale's end (`scale: ['0%', '1,000%']`). It marks a ruler, not a claim;
+  - **`photo credit`**: a line of `Photo.credits()` for a photograph delivered this session, set exactly as returned, one line a text. `detail` names what it pictures. A credit retyped or merged with another is not one, and its licence's version (`CC BY 4.0`) comes back an unsourced figure;
   - **`own words`**: anything else.
 
   **A text with figures is sourced figure by figure.** A line can carry a document's figure and one you computed, so each figure is looked for on its own: on the documents' pages first, then among the figures of your `computed` keys, then in research and the brief. `detail` names where each was found. A figure found nowhere makes the text an **`unsourced figure`**, with `detail` naming it, and fails the check. **In a maths explainer a single digit is notation**, not a figure: the 1 in `1/n^s`, `k = 1, 2, 3`, "Scene 3". Every other figure (a year, a decimal, a count, a prize) still needs its working or a source.
@@ -854,6 +855,7 @@ for (const s of legible.small) log(`${(s.cap ?? s.size).toFixed(0)} px  ${s.text
 > The watcher misreads: it read $974M as $744M on a report film whose frame said $974M. So each stray's frame is saved as `artifacts/verify/<film>-stray-n.png`, named for the film (`final_b-stray-1.png`), so checking one film never overwrites another's. **Look at it** (`return Skia.Image.load('artifacts/verify/final_b-stray-1.png')` from a script, or your host's image reader), then settle the stray **in a later script**. `Verify.stray` refuses in the script that ran the check, because nothing has been looked at yet:
 > - **`Verify.stray(n, 'misread', 'what the frame shows')`**: the frame shows what the film set. **The note is required**: it says what you saw there (*"the frame shows A ∩ B = {4} as set"*), and it is how the director knows the frame was looked at.
 > - **`Verify.stray(n, 'real')`**: the frame shows what was read, so it is a fault in the film, such as a half-drawn figure or a frame from the wrong scene. Fix it and encode again.
+> - **`Verify.stray(n, 'pictured', 'what the frame shows')`**: lettering inside a photograph `Photo.of` delivered, such as a museum placard or a sign in the shot. The note names it (*"the placard in the photograph of the spinning jenny"*). Refused when no photograph was delivered this session: text the piece drew is `misread` or `real`.
 >
 > **At most ten strays a script.** A run that looked at 4 frames and settled 180 strays in loops turned its read-back to passed while its own report said it failed. Look at a few frames, settle those, and go on in the next script. If many strays share one cause, say so in `direction.md`, and settle each as you confirm it.
 >

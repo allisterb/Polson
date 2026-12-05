@@ -110,6 +110,12 @@ public class MotionToolkit : IDisposable
     public MotionNodeFactory Nodes { get; } = new();
 
     /// <summary>
+    /// Matched moves between layouts: <c>[{ time, place: { name: [x, y] | rect } }]</c> made into each name's keyed
+    /// <c>{ offset, scale, amount }</c>, for a group drawn around its own centre. See <see cref="MotionMatch"/>.
+    /// </summary>
+    public Dictionary<string, object> Match(object? states, object? options = null) => MotionMatch.Build(states, options);
+
+    /// <summary>
     /// WCAG's contrast ratio between two colours, from 1 to 21: <c>(L₁ + 0.05) / (L₂ + 0.05)</c> on relative luminance,
     /// linearised sRGB weighted 0.2126 / 0.7152 / 0.0722. Text wants 4.5 or more, display-size type 3. A colour with
     /// alpha is laid over the opaque one first, so <c>contrast('#ffffff80', '#000000')</c> is grey on black.

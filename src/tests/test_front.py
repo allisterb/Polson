@@ -293,6 +293,7 @@ class CatalogueTests(unittest.TestCase):
         for line in ("- Lesson: Photosynthesis", "- Who is learning: Year 8, who know what a cell is",
                      "- Questions to answer:\n  1. What do plants need to make food?\n  2. Where does it happen?",
                      "- The answers: Give the answers", "- Beyond the material: Only the material",
+                     "- People and inventions: Photographs, credited",
                      "- Shown on: Classroom: 2.5 m screen, back row 8 m", "- Look: Our own design",
                      "- Duration: 2 minutes", "- Narration: Enabled", "- Files supplied, in documents/: chapter4.pdf"):
             self.assertIn(line, text)
@@ -334,7 +335,7 @@ class CatalogueTests(unittest.TestCase):
         templates = Path(__file__).resolve().parents[1] / "Polson.CLI" / "ProjectTemplate"
         for path in (templates / "motion" / "type.lesson.md", templates / "vector_infographic" / "type.lesson.md"):
             text = path.read_text(encoding="utf-8")
-            for extra in catalogue.LESSON[3:5]:
+            for extra in catalogue.LESSON[3:6]:
                 for value in extra.options:
                     self.assertIn(value, text, f"{path.parent.name}/{path.name} does not say what {value!r} does")
 

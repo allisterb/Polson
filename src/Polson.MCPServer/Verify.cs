@@ -17,6 +17,7 @@ using Polson.Drawing.Skia;
 using Polson.Drawing.Svg;
 using Polson.ExtendedMind.DocumentProcessing;
 using Polson.ExtendedMind.ParallelSearch;
+using Polson.ExtendedMind.Photos;
 using SkiaSharp;
 using Svg;
 
@@ -54,8 +55,10 @@ public sealed partial class VerifyToolkit
     /// <param name="record">Records <c>film.verify</c> / <c>image.verify</c> and their strays for the studio's Verification view.</param>
     /// <param name="facts">Checks the <c>sources</c> option's stated facts on the web; null and they are recorded as unchecked.</param>
     public VerifyToolkit(VideoReader? video, string? projectRoot, SessionContext? session,
-        Action<string, IReadOnlyDictionary<string, object?>>? record = null, FactChecker? facts = null, string? execution = null)
+        Action<string, IReadOnlyDictionary<string, object?>>? record = null, FactChecker? facts = null, string? execution = null,
+        PhotoToolkit? photos = null)
     {
+        this.photos = photos;
         this.execution = execution;
         this.video = video;
         this.projectRoot = projectRoot;
@@ -122,7 +125,7 @@ public sealed partial class VerifyToolkit
             .Select(t => new FilmReadBack.Shown((string)t["text"]!, t["from"] as double?, t["to"] as double?, t["seconds"] as double? ?? 0,
                 [.. ((object?[])t["intervals"]!).OfType<double[]>()]))
             .ToArray();
-        var sources = new FilmSources(projectRoot, session);
+        var sources = new FilmSources(projectRoot, session, Photos);
         // Read in the unit the texts best match, should the watcher have answered in another (see Question).
         var timeScale = FilmReadBack.TimeScale(expected, read, comp.Duration);
         if (timeScale != 1)
@@ -395,7 +398,7 @@ public sealed partial class VerifyToolkit
         var onCanvas = shown.Where(s => s.On.Length > 0).ToArray();
         var match = ImageReadBack.Match([.. onCanvas.Select(s => s.Text)], read);
         var seenOf = onCanvas.Select((s, i) => (s.Text, Seen: match.Seen[i], Closest: match.Closest[i])).ToDictionary(x => x.Text);
-        var sources = new FilmSources(projectRoot, session);
+        var sources = new FilmSources(projectRoot, session, Photos);
 
         var items = shown.Select(s =>
         {
@@ -476,7 +479,8 @@ public sealed partial class VerifyToolkit
     }
     /// <summary>
     /// A stray of the latest check settled after looking at its frame or crop: <paramref name="verdict"/> <c>'misread'</c>
-    /// (it shows what the piece set; the reader misread it) or <c>'real'</c> (it shows what was read: a fault in the piece).
+    /// (it shows what the piece set; the reader misread it), <c>'real'</c> (it shows what was read: a fault in the piece) or
+    /// <c>'pictured'</c> (lettering inside a photograph <c>Photo.of</c> delivered).
     /// Returns the check as it now stands. Refused in the script that ran the check: nothing has been looked at yet.
     /// </summary>
     public Dictionary<string, object?> Stray(int number, string verdict, string? note = null) =>
@@ -617,12 +621,18 @@ public sealed partial class VerifyToolkit
             throw new InvalidOperationException($"Verify.stray: look at the {check.Evidence} first. A stray is settled in a later script than the check, "
                 + $"after you have seen {stray.Frame ?? check.Name} (return Skia.Image.load('{stray.Frame ?? check.Name}') from a script to see it).");
         var v = verdict?.Trim().ToLowerInvariant();
-        if (v is not ("misread" or "real"))
-            throw new ArgumentException($"Verify.stray's verdict is 'misread' (the {check.Evidence} shows what the {check.Piece} set) or 'real' (a fault in the {check.Piece}).");
+        if (v is not ("misread" or "real" or "pictured"))
+            throw new ArgumentException($"Verify.stray's verdict is 'misread' (the {check.Evidence} shows what the {check.Piece} set), 'real' (a fault "
+                + $"in the {check.Piece}) or 'pictured' (lettering inside a photograph Photo.of delivered: a sign, a placard).");
         // A misreading clears the check, so it says what was seen: the note is how the director knows the frame was looked at.
-        if (v == "misread" && string.IsNullOrWhiteSpace(note))
-            throw new ArgumentException($"Verify.stray: say what the {check.Evidence} shows. Verify.stray('{check.Name}', {number}, 'misread', "
-                + $"'the {check.Evidence} shows \"…\" as set'): a misreading is settled by what you saw there.");
+        if (v is ("misread" or "pictured") && string.IsNullOrWhiteSpace(note))
+            throw new ArgumentException($"Verify.stray: say what the {check.Evidence} shows. Verify.stray('{check.Name}', {number}, '{v}', "
+                + (v == "misread" ? $"'the {check.Evidence} shows \"…\" as set'): a misreading" : "'the placard in the photograph of …'): lettering in a photograph")
+                + " is settled by what you saw there.");
+        // Only a photograph the studio delivered carries its own lettering; anything else drawn is the piece's, and answers for it.
+        if (v == "pictured" && Photos?.Library.Any(p => p.Success) != true)
+            throw new ArgumentException("Verify.stray: 'pictured' is lettering inside a photograph Photo.of delivered, and none was delivered in this "
+                + "session. Text the piece drew is 'misread' or 'real'.");
         if (settledHere >= MaxSettlesPerScript)
             throw new InvalidOperationException($"Verify.stray: {MaxSettlesPerScript} strays settled in this script already. Look at each "
                 + $"{check.Evidence} and settle a few a script, each with what it shows; settling them all in a loop is not looking. "
@@ -991,6 +1001,9 @@ public sealed partial class VerifyToolkit
     private readonly string? projectRoot;
     private readonly string? execution;
     private readonly SessionContext? session;
+    /// <summary>The photographs delivered, whose credits and lettering are theirs; the engine's when none is given.</summary>
+    private readonly PhotoToolkit? photos;
+    private PhotoToolkit? Photos => photos ?? JsDrawingEngine.Photos;
     private readonly Action<string, IReadOnlyDictionary<string, object?>>? record;
     private readonly FactChecker? facts;
     private ReadBackCheck? last;
@@ -2100,7 +2113,7 @@ internal static partial class MathReading
 internal sealed class FilmSources
 {
     #region Constructors
-    internal FilmSources(string? projectRoot, SessionContext? session)
+    internal FilmSources(string? projectRoot, SessionContext? session, PhotoToolkit? photos = null)
     {
         var briefText = ReadBrief(projectRoot);
         brief = Normal(briefText);
@@ -2116,6 +2129,11 @@ internal sealed class FilmSources
         research = session?.Research.All.Where(t => t.Status == "completed" && t.Result is not null)
             .Select(t => JsonSerializer.Serialize(t.Result, Unescaped) is var raw
                 ? (t.Id, Text: Normal(raw), Figures: FilmReadBack.Figures(raw).ToHashSet()) : default).ToArray() ?? [];
+        // A credit line Photo.of delivered is the photograph's terms, not a claim: "CC BY 4.0" is a licence's version, and
+        // read as a figure it failed the read-back of a lesson that credited its portraits.
+        credits = (photos ?? JsDrawingEngine.Photos)?.Library.Where(p => p.Success)
+            .Select(p => (Line: Normal(p.CreditLine()), Title: p.Subject.Title ?? p.Subject.Query)).Where(c => c.Line.Length > 0)
+            .GroupBy(c => c.Line).ToDictionary(g => g.Key, g => g.First().Title) ?? [];
     }
     #endregion
 
@@ -2134,6 +2152,7 @@ internal sealed class FilmSources
         if (scale?.Contains(text.Trim()) == true) return ("scale", null);
         if (computed.TryGetValue(text, out var working) || computed.TryGetValue(text.Trim(), out working)) return ("computed", working);
         var n = Normal(text);
+        if (credits.TryGetValue(n, out var pictured)) return ("photo credit", pictured);
         var figures = FilmReadBack.Figures(text);
         if (n.Length > 0 && brief.Contains(n, StringComparison.Ordinal)) return ("brief", null);
         if (qloo.TryGetValue(n, out var handle)) return ("qloo", handle);
@@ -2183,7 +2202,7 @@ internal sealed class FilmSources
     {
         if (scale?.Contains(text.Trim()) == true || computed.ContainsKey(text) || computed.ContainsKey(text.Trim())) return true;
         var n = Normal(text);
-        return n.Length > 0 && (brief.Contains(n, StringComparison.Ordinal) || qloo.ContainsKey(n)
+        return n.Length > 0 && (brief.Contains(n, StringComparison.Ordinal) || qloo.ContainsKey(n) || credits.ContainsKey(n)
             || n.Length >= 4 && (pages.Any(p => p.Text.Contains(n, StringComparison.Ordinal)) || research.Any(r => r.Text.Contains(n, StringComparison.Ordinal))));
     }
     #endregion
@@ -2258,6 +2277,8 @@ internal sealed class FilmSources
     private readonly (string Doc, int Page, string Text, HashSet<string> Figures)[] pages;
     private readonly Dictionary<string, string> qloo;
     private readonly (string Id, string Text, HashSet<string> Figures)[] research;
+    /// <summary>Each delivered photograph's credit line, normalised, and what it pictures.</summary>
+    private readonly Dictionary<string, string> credits;
 
     /// <summary>For reading a research result, never for writing one: its words as written, not as <c>’</c>.</summary>
     private static readonly JsonSerializerOptions Unescaped = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };

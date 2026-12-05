@@ -2672,6 +2672,7 @@ Every method takes rectangles and returns rectangles, except the alternative gri
 - `Layout.center(rect: Rect, width: number, height: number)` → `Rect` — Centres a box of that size inside the rectangle.
 - `Layout.place(rect: Rect, width: number, height: number, align?: string)` → `Rect` — Places a box at one of the nine anchors: `'topLeft'`, `'top'`, `'topRight'`, `'left'`, `'center'`, `'right'`, `'bottomLeft'`, `'bottom'`, `'bottomRight'`. Case and separators are ignored.
 - `Layout.bounds(rects: Rect[])` → `Rect` — The smallest rectangle containing them all; what a clear-space guide or lockup box is measured from once the pieces are placed. Empty input returns a zero rectangle rather than throwing.
+- `Layout.tree(rect: Rect, root: object, options?: { direction?, size?, gap?, levelGap? })` → `{ nodes, edges, bounds, fits }` — **A hierarchy as a tidy tree**: a word into its morphemes, a classification, a family, an organisation. `root` is `{ name, size?, children? }`, each child the same or a bare name for a leaf; names are unique, because they key the result. `direction` is `'down'` (default), `'up'`, `'right'` or `'left'`, the root's side first; `size` is a node's box when it gives none, `[width, height]` (`[120, 48]`); `gap` is between neighbours (24) and `levelGap` between levels (64). Returns `nodes`, each name's `Rect`; `edges`, each parent-to-child link as `{ from, to, x1, y1, x2, y2, elbow }`, from the middle of the parent's facing edge to the child's, with `elbow` the four points of a right-angled connector whose bend every child of a parent shares; `bounds`, the tree's rectangle, centred in `rect`; and `fits`. Leaves are laid side by side in the order given and each parent is centred over its children, so no two boxes overlap and the same hierarchy always comes back the same. **A tree too big is placed anyway with `fits: false`**, as `stack` overflows: give it more room, a sideways `direction`, or fewer nodes, never smaller type.
 
 > [!TIP]
 > Gaps are taken out of the total **before** dividing, so bands always sum back to the container. Dividing first and inserting gaps afterwards overflows by exactly the gap total, and is the commonest way a hand-rolled grid drifts off its page.
@@ -2715,6 +2716,21 @@ for (const cell of Layout.grid(right, 2, 3, 10)) {
 }
 
 canvas;
+```
+
+```javascript
+// A word split into its morphemes: boxes from Layout.tree, connectors from its elbows.
+const paper = Snap(900, 360);
+const tree = Layout.tree(Layout.rect(0, 0, 900, 360),
+    { name: 'unsystematic', size: [260, 64], children: ['un-', { name: 'systematic', children: ['system', '-atic'] }] },
+    { size: [170, 56], gap: 28, levelGap: 48 });
+for (const e of tree.edges) paper.polyline(e.elbow.flat()).attr({ fill: 'none', stroke: '#8a8070', strokeWidth: 2 });
+for (const [word, b] of Object.entries(tree.nodes)) {
+    paper.rect(b.x, b.y, b.width, b.height, 8).attr({ fill: '#f4efe6', stroke: '#1c2733', strokeWidth: 2 });
+    paper.text(b.cx, b.cy + 8, word).attr({ fontFamily: 'Arial', fontSize: 24, textAnchor: 'middle', fill: '#1c2733' });
+}
+if (!tree.fits) console.warn('the tree is wider or taller than its rectangle');
+paper;
 ```
 
 ## Alternative grids — lines at any angle
@@ -5392,6 +5408,37 @@ comp.render(1);
 ```
 
 - `speech.poses({ scale? })` → **Preston Blair's ten mouths as Action Unit poses**, for a face to speak with its own mouth: `comp.face({ ..., poses: line.poses(), channels: line.weights() })`. `O` is `AU22` over a dropped jaw, `U` and `WQ` the pucker, `MBP` the presser, `FV` the tucked lower lip, `AI`, `E`, `etc` and `L` opening and stretching. `scale` (1, from 0 to 2) opens every mouth more or less, a mumble to a shout, and touches only the opening units, so a loud `m` still closes. Blair's set only; the unit sets are the studio's, tuned by eye, and `L` has no tongue, since the face draws none. Add other channels beside the weights, `Object.assign({ AU45: blinks }, line.weights())`.
+
+### Matched moves — `Motion.match`
+
+**One layout becoming another**: cards in a row regrouping into a tree, a list re-sorting, a label moving to the part it names. Each element named in two layouts glides from its place in one to its place in the next; one named in only one arrives or leaves. Keynote calls it Magic Move. The layouts are data, the same data a still is built from — `Layout.tree`'s nodes, `Layout.grid`'s cells, points of your own — so the film and its stills agree about where things are.
+
+- `Motion.match(states, options?)` → `{ [name]: { offset, scale, amount } }` — `states` is `[{ time, place: { name: where }, enter?, exit? }]`, in time order, a state's own `enter` and `exit` overriding the options' for its arrivals and departures; `where` is a point (`[x, y]` or `{ x, y }`), a rectangle (its centre), or either with `scale` and `amount` (`{ x: 400, y: 300, scale: 1.4, amount: 0.4 }`; 1 and 1 when unsaid). **At a state's `time`, the elements in it and the one before move, and those not in it leave; those new to it arrive once the moves have ended**, so a card never fades in over one still passing through its place. `options`: `{ duration?, ease?, stagger?, enter?, exit?, arrive? }` — each move's length in seconds (0.6); the ease of every key (`'clamped'`, which rests at both ends of a move); seconds between one element's start and the next's, **in the order the state's `place` lists them** (0); how an element arrives, `'fade'` (default), `'scale'` from nothing or `'cut'`; how one leaves, the same three; and `arrive: 'with'` to bring arrivals in with the moves, as Keynote does, where the default is `'after'`. Returns three keyed nodes per name, for a group drawn **around its own centre**: `comp.group({ origin: [0, 0], offset: m.word.offset, scale: m.word.scale, amount: m.word.amount })`, with the element's layers centred on `[0, 0]` inside it. An element arriving is already where it lands while it fades in; one leaving fades where it stood. Before the first state that places it, an element is hidden.
+
+> [!IMPORTANT]
+> **The first state is an arrival too**: every element in it fades (or scales, or cuts) in at its `time`. To have them on screen from the start, give the first state `time: 0` and its own `enter: 'cut'`. A state that starts before everything in the one before it has finished (its moves, then its arrivals) is refused with the time they end: keys that cross make a card jump.
+
+```javascript
+// A word's parts in a row, then regrouped as a tree under the whole word.
+const comp = Motion.composition({ width: 1280, height: 720, fps: 24, duration: 4 });
+comp.fill({ color: '#f4efe6' });
+const row = Layout.columns(Layout.rect(180, 300, 920, 90), 3, 40);
+const tree = Layout.tree(Layout.rect(140, 160, 1000, 420),
+    { name: 'unsystematic', children: ['un-', { name: 'systematic', children: ['system', '-atic'] }] },
+    { size: [280, 80], gap: 40, levelGap: 50 });
+const m = Motion.match([
+    { time: 0, place: { 'un-': row[0], system: row[1], '-atic': row[2] }, enter: 'cut' },   // on screen from the start
+    { time: 1.5, place: tree.nodes },                                                    // the whole word fades in after
+], { duration: 0.8, stagger: 0.08 });
+
+for (const [word, move] of Object.entries(m)) {
+    const card = comp.group({ origin: [0, 0], offset: move.offset, scale: move.scale, amount: move.amount, desc: word });
+    card.rectangle({ point1: [-140, -36], point2: [140, 36], radius: 10, color: '#1c2733', desc: word + ' card' });
+    card.text({ text: word, family: 'Arial', size: 36, color: '#f4efe6', origin: [0, 0], desc: word });
+}
+log(JSON.stringify(m['un-'].offset.at(3)));    // where 'un-' rests in the tree
+comp.render(3);
+```
 
 ### Nodes — `Motion.nodes`
 

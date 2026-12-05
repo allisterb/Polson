@@ -379,6 +379,12 @@ LESSON: tuple[Extra, ...] = (
           placeholder="Only the material: every example is the material's. Examples of our own: new worked examples of "
                       "what it teaches, labelled as ours.",
           about=True),
+    # A person or invention the material names, pictured from Wikimedia Commons through Photo.of (identity, licence and
+    # credit gated), or shown by name alone. Added 2026-12-05 after a Gemini lesson film's uncredited archival portraits.
+    Extra("pictures", "People and inventions", ("Photographs, credited", "Named in type only"), "Photographs, credited",
+          placeholder="Photographs, credited: a person or invention the material names, from Wikimedia Commons, with "
+                      "its credit. Named in type only: no photographs.",
+          about=True),
     Extra("shown_on", "Shown on", ("Small room: 2 m screen, back row 6 m", "Classroom: 2.5 m screen, back row 8 m",
                                    "Lecture hall: 4 m screen, back row 15 m", "Up close: a laptop, tablet or handout"),
           "Classroom: 2.5 m screen, back row 8 m"))

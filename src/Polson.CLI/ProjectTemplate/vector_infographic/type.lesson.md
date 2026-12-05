@@ -25,7 +25,7 @@ same in every version; only its language and written forms are the audience's.
 
 The material, in `documents/`; the lesson, as the syllabus names it; who is learning; **the questions to answer**,
 numbered, or none; whether the graphic gives the answers or leaves them for the class; how far it may go beyond the
-material; where it is shown; the sizes and formats. Fill the framing table in `brief.md` with these rows too:
+material; whether the people and inventions it names are pictured; where it is shown; the sizes and formats. Fill the framing table in `brief.md` with these rows too:
 
 | Parameter | Value |
 | :--- | :--- |
@@ -35,6 +35,7 @@ material; where it is shown; the sizes and formats. Fill the framing table in `b
 | The questions, numbered, in the teacher's words — or *proposed from the material* | |
 | The answers — Give the answers, or Leave them for the class (*Give the answers* when unsaid) | |
 | Beyond the material — Only the material, or Examples of our own, marked (*Only the material* when unsaid) | |
+| People and inventions — Photographs, credited, or Named in type only (*Photographs, credited* when unsaid) | |
 | Shown on — the room, or up close (*Classroom* when unsaid) | |
 
 **At most five questions; three or four is a graphic a class can read.** With more, ask which. **With none**, propose
@@ -145,7 +146,9 @@ replaced by its term everywhere. The quotes go in `teacher_notes.md`, beside eac
   quote and page, and stays off the graphic until the teacher answers.
 - **Simplify without making it false**: qualifiers and scope stay, as the check above enforces.
 - **Define each term the first time it appears**, in the material's definition.
-- **No real person pictured** unless the teacher supplies the picture: `Photo.of` is not used for a lesson.
+- **A real person is pictured only by a photograph**: one the teacher supplies in `documents/`, or one `Photo.of`
+  delivers under *People and inventions*, below. Never a generated, drawn or traced likeness; without a photograph, a
+  person appears in type, by name and role as the material gives them.
 - **Colour never carries meaning alone**: a colour that codes something is paired with a label, a shape or a position,
   and a concept keeps its colour across every panel. Contrast 4.5 : 1 for text.
 
@@ -155,6 +158,62 @@ The brief's `- Beyond the material:` line, **Only the material** when it has non
 is the material's, paged. **Examples of our own, marked**: an example of a method or idea the material teaches — new
 numbers in a worked sum, a second case of a rule — labelled **Example** on the graphic, its figures computed in the script
 and passed to the read-back as `computed`; never a new fact about the world.
+
+### People and inventions — photographs, credited
+
+The brief's `- People and inventions:` line, **Photographs, credited** when it has none. **Named in type only**: no
+photographs; each appears by name, as the material gives it.
+
+**Photographs, credited**: a person, invention, machine or artefact **the material names**, where it carries a panel —
+the person a rule or method is named after, the invention a chapter is about — may be shown in a photograph from
+Wikimedia Commons through `Photo.of`, which refuses an ambiguous name, a subject whose description lacks the word you
+expect, and a file with no stated licence. **Named things, never concepts**: what the lesson teaches (a Venn diagram, a
+cell) is drawn from the material, as every panel is; a Commons picture of a concept carries labels nobody checked. Ask
+for the thing by the material's name for it (*Difference engine*, not *calculator*): a general name brings back a modern
+example. Never decoration, and never someone the material does not mention.
+
+```javascript
+// Each person or invention the material names: its name as the material gives it, its word for what it is, its page.
+const PICTURED = [{ name: 'John Venn', expect: 'logician', page: 3 }];
+const photos = {};
+for (const p of PICTURED) {
+    const photo = await Photo.of(p.name, { expect: p.expect, width: 960,
+        requireLicence: ['Public domain', 'CC0', 'CC BY', 'CC BY-SA'] });
+    if (!photo.success) { log(`${p.name}: ${photo.failureName}, named in type instead. ${photo.remedy}`); continue; }
+    const whole = /SA/.test(photo.licence.name);         // share-alike: shown whole, never tinted or cropped
+    log(`${p.name}: "${photo.subject.description}", ${photo.licence.name}${whole ? ', shown whole' : ''}, ${photo.creditLine()}`);
+    photos[p.name] = { photo, whole };
+}
+
+// The archival treatment, for a public-domain, CC0 or CC BY photograph: greyscale, tinted to the graphic's ink.
+function archival(photo, w, h, ink) {
+    const c = createCanvas(w, h), ctx = c.getContext('2d');
+    const s = Math.max(w / photo.width, h / photo.height);      // cover the frame, cropped from the top: a face sits high
+    ctx.filter = 'grayscale(1) contrast(110%)';
+    ctx.drawImage(Skia.Image.fromDataUrl(photo.toDataUri()), (w - photo.width * s) / 2, 0, photo.width * s, photo.height * s);
+    ctx.filter = 'none';
+    ctx.globalCompositeOperation = 'color'; ctx.fillStyle = ink; ctx.fillRect(0, 0, w, h);
+    return c;                                                   // paper.image(archival(...), x, y, w, h)
+}
+```
+
+- **A refusal is final**: the picture is left out and the name is set in type. Never retry under a looser name, another
+  `expect` or a relaxed licence until something comes back.
+- **Check identity against the material**: read each `subject.description` beside what the material says; a role or a
+  period that disagrees is a different subject. **Look at every photograph before it is placed**: a lead image can be a
+  statue, a signature, a building named after them, or a replica.
+- **The caption is the material's**: the name as it gives it, and a role or dates only where it gives them. Dates from
+  the photograph's description are not the material's and stay off.
+- **Share-alike photographs are shown whole**, fitted inside a frame with the ground showing around them, never tinted,
+  cropped or cut out: changing one would put its licence on what we made of it.
+- **The same photograph in every size**, sized to its panel: on a phone screen it shares the column with the panel's
+  words and never pushes them to a second screen.
+- **Credits**: every line of `Photo.credits()` on the graphic, each its own text, exactly as returned, at the foot of
+  each size, at that size's floor (on the slide, mark them `data-print-exempt="legibility"` with the source line). The
+  read-back knows each as the photograph's credit; a credit retyped or merged into one line comes back unsourced.
+  Lettering inside a photograph (a museum placard) reads as a stray: look at it, then
+  `Verify.stray(name, n, 'pictured', 'the placard in the photograph of …')`.
+- **For the teacher to check**: each photograph, its description, licence and `photo.sourceUrl`, in `teacher_notes.md`.
 
 ### Mathematics in the material — every result computed, never read
 
@@ -187,8 +246,9 @@ Stage 2's rule holds — one form per question, and at least three different for
 forms are the teacher's, not only the chart's: **a labelled diagram** (parts named on the parts, never in a legend),
 **a process** (numbered steps with arrows), **a cycle**, **a timeline**, **a comparison** (side by side, the same
 attributes in the same order), **a worked example** set out line by line as the material sets it, **a cause and its
-effects**, and the charts of Manual 13 for the material's figures. Each panel reads question → build → answer (or
-answer space), top to bottom or left to right, in the same order in every panel.
+effects**, **a hierarchy** (a word into its parts, a classification, a family: `Layout.tree` places the boxes and
+gives the connectors, and says when it does not fit), and the charts of Manual 13 for the material's figures. Each panel
+reads question → build → answer (or answer space), top to bottom or left to right, in the same order in every panel.
 
 ### Every size has a smallest type
 
@@ -255,8 +315,9 @@ learner, and `accuracy.md` says so.
 At the project root, in plain words, the graphic's companion and answer key: the lesson, the material and pages used;
 **one section per question** — the question, **the answer in the material's words with its quote and page**, the panel
 that carries it, its terms with their pages, any example of our own; **for the teacher to check** — every point that
-looked wrong (quoted, paged, left off), every unanswered question, every unconfirmed reading of a diagram; and **what the
-graphic leaves out**, one line each with its page.
+looked wrong (quoted, paged, left off), every unanswered question, every unconfirmed reading of a diagram, every
+photograph with its description, licence and source, and every name left in type with why; and **what the graphic
+leaves out**, one line each with its page.
 
 ### Deliverables, for a lesson
 

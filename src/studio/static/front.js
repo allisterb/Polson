@@ -1624,7 +1624,8 @@
       if (s.at == null) return;
       var g = svgEl('g', { 'class': 'vt-stray vt-' + s.verdict }, svg);
       svgEl('title', {}, g).textContent = 'Read “' + s.read + '” at ' + s.at + ' s' + (s.near ? ' (the film set “' + s.near + '”)' : '')
-        + ' — ' + (s.verdict === 'real' ? 'a fault in the film' : 'the watcher misread it') + (s.note ? ': ' + s.note : '');
+        + ' — ' + (s.verdict === 'real' ? 'a fault in the film' : s.verdict === 'pictured' ? 'lettering inside a photograph'
+          : 'the watcher misread it') + (s.note ? ': ' + s.note : '');
       svgEl('line', { x1: x(s.at), x2: x(s.at), y1: axis - 4, y2: height - 4 }, g);
       svgEl('circle', { cx: x(s.at), cy: height - 10, r: 5 }, g);
     });
@@ -1814,7 +1815,9 @@
           if (s.frame) { var img = el('img'); img.loading = 'lazy'; img.alt = 'The frame at ' + s.at + ' s'; img.src = base + '/runs/' + run + '/artifact/' + s.frame; row.appendChild(img); }
           var cap = el('figcaption', 'fr-small');
           cap.textContent = 'Read “' + s.read + '” at ' + s.at + ' s' + (s.near ? '; the film set “' + s.near + '”' : '') + '. '
-            + (s.verdict === 'real' ? 'A fault in the film.' : s.kind === 'unreadable script'
+            + (s.verdict === 'real' ? 'A fault in the film.'
+              : s.verdict === 'pictured' ? 'Lettering inside a photograph the studio delivered, not text the film set.'
+              : s.kind === 'unreadable script'
               ? 'A script this watcher cannot read reliably: the studio looked at the frame and it shows the line as set.'
               : 'The frame shows what the film set: the watcher misread it.') + (s.note ? ' ' + s.note : '');
           row.appendChild(cap);
@@ -1857,7 +1860,9 @@
           if (s.frame) { var img = el('img'); img.loading = 'lazy'; img.alt = 'Where it was read'; img.src = base + '/runs/' + run + '/artifact/' + s.frame; row.appendChild(img); }
           var cap = el('figcaption', 'fr-small');
           cap.textContent = 'Read “' + s.read + '”' + (s.near ? '; the image set “' + s.near + '”' : '') + '. '
-            + (s.verdict === 'real' ? 'A fault in the image.' : 'The image shows what was set: the reader misread it.') + (s.note ? ' ' + s.note : '');
+            + (s.verdict === 'real' ? 'A fault in the image.'
+              : s.verdict === 'pictured' ? 'Lettering inside a photograph the studio delivered, not text the image set.'
+              : 'The image shows what was set: the reader misread it.') + (s.note ? ' ' + s.note : '');
           row.appendChild(cap);
           list.appendChild(row);
         });

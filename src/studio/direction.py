@@ -23,6 +23,10 @@ from . import catalogue
 #: A direction file is a page of tables, not a book. Anything longer is truncated, said so, and still served.
 MAX_DIRECTION = 200_000
 
+#: A read-back stray's verdicts once it is settled: the reader misread it, it is a fault, or it is lettering inside a
+#: photograph `Photo.of` delivered (`Verify.stray`). Anything else is still pending.
+SETTLED = ("misread", "real", "pictured")
+
 #: Kinds the page has a badge for, by the stem that names each, in the order a reader weighs them. A stem
 #: rather than a word, because the agent writes "Assumed", "assumption", "Judgement on the render", "judgment".
 KINDS = (("qloo", "qloo"), ("research", "research"), ("brief", "brief"), ("document", "document"),
@@ -580,8 +584,8 @@ def _read_backs(events: list[dict[str, Any]], piece: str, key: str, fields: tupl
                 stray.update(verdict=e.get("verdict"), note=e.get("note"))
     for check in checks.values():
         strays = list(check.pop("strays").values())
-        check["strays"] = [s for s in strays if s.get("verdict") in ("misread", "real")]
-        check["pending"] = sum(1 for s in strays if s.get("verdict") not in ("misread", "real"))
+        check["strays"] = [s for s in strays if s.get("verdict") in SETTLED]
+        check["pending"] = sum(1 for s in strays if s.get("verdict") not in SETTLED)
     return list(checks.values())
 
 

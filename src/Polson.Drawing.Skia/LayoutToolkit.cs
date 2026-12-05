@@ -248,12 +248,139 @@ public class LayoutToolkit
         var r = AsRect(rect);
         return LineGrid.Given(SKRect.Create(r.X, r.Y, r.Width, r.Height), lines);
     }
+
+    /// <summary>
+    /// A hierarchy laid out as a tidy tree inside <paramref name="rect"/>: every node a box, no two overlapping, each parent
+    /// centred over its children, each level a row (or a column).
+    /// </summary>
+    /// <remarks>
+    /// <paramref name="root"/> is <c>{ name, size?, children? }</c>, a child the same or a bare name; names are unique, since
+    /// they key the result. <paramref name="options"/>: <c>{ direction?, size?, gap?, levelGap? }</c> — <c>'down'</c>
+    /// (default), <c>'up'</c>, <c>'right'</c> or <c>'left'</c>, the root's side first; a node's box when it gives none
+    /// (<c>[120, 48]</c>); the space between neighbours (24) and between levels (64). Returns <c>{ nodes, edges, bounds,
+    /// fits }</c>: each name's rectangle, each parent-to-child link as <c>{ from, to, x1, y1, x2, y2, elbow }</c> (facing
+    /// edges' centres; <c>elbow</c> the four points of a right-angled connector), the tree's rectangle, centred in
+    /// <paramref name="rect"/>, and whether it fits. Like <see cref="Stack"/>, a tree too big is placed anyway and says so,
+    /// rather than shrinking type to fit.
+    /// <para>
+    /// Leaves are laid side by side in order and each parent centred over its children, so the layout is the same however
+    /// often it is asked for, and the same hierarchy keeps its order between two layouts of it.
+    /// </para>
+    /// </remarks>
+    public Dictionary<string, object> Tree(object rect, object root, object? options = null)
+    {
+        var r = AsRect(rect);
+        var o = JsInterop.AsDict(options);
+        var direction = (o?["direction"]?.ToString() ?? "down").ToLowerInvariant();
+        if (direction is not ("down" or "up" or "right" or "left"))
+            throw new ArgumentException($"Layout.tree's direction is 'down', 'up', 'right' or 'left', not '{direction}'.");
+        var size = o?["size"] is { } s ? Size(s, "size") : (120f, 48f);
+        var gap = o?["gap"] is { } g ? Convert.ToSingle(g, CultureInfo.InvariantCulture) : 24f;
+        var levelGap = o?["levelGap"] is { } lg ? Convert.ToSingle(lg, CultureInfo.InvariantCulture) : 64f;
+        var across = direction is "down" or "up";
+
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        var top = ReadNode(root, size, names, 0);
+
+        // Breadth runs along a level, depth across levels: each node's breadth and thickness, by the direction.
+        static float Breadth(TreeNode n, bool across) => across ? n.Width : n.Height;
+        static float Thickness(TreeNode n, bool across) => across ? n.Height : n.Width;
+        var levels = new List<float>();
+        void Measure(TreeNode n)
+        {
+            while (levels.Count <= n.Depth) levels.Add(0f);
+            levels[n.Depth] = Math.Max(levels[n.Depth], Thickness(n, across));
+            foreach (var c in n.Children) Measure(c);
+            var span = n.Children.Count == 0 ? 0f : n.Children.Sum(c => c.Extent) + gap * (n.Children.Count - 1);
+            n.Extent = Math.Max(Breadth(n, across), span);
+        }
+        Measure(top);
+
+        // Each subtree takes its extent from `start`; its children are centred in it, and it is centred over them.
+        void Place(TreeNode n, float start)
+        {
+            var span = n.Children.Count == 0 ? 0f : n.Children.Sum(c => c.Extent) + gap * (n.Children.Count - 1);
+            var cursor = start + (n.Extent - span) / 2f;
+            foreach (var c in n.Children)
+            {
+                Place(c, cursor);
+                cursor += c.Extent + gap;
+            }
+            n.Centre = n.Children.Count == 0 ? start + n.Extent / 2f : (n.Children[0].Centre + n.Children[^1].Centre) / 2f;
+        }
+        Place(top, 0f);
+
+        var depthAt = new float[levels.Count];
+        for (var i = 1; i < levels.Count; i++) depthAt[i] = depthAt[i - 1] + levels[i - 1] + levelGap;
+        var total = (Breadth: top.Extent, Depth: depthAt[^1] + levels[^1]);
+        var (w, h) = across ? (total.Breadth, total.Depth) : (total.Depth, total.Breadth);
+        var (ox, oy) = (r.X + (r.Width - w) / 2f, r.Y + (r.Height - h) / 2f);
+
+        var boxes = new Dictionary<string, object>(StringComparer.Ordinal);
+        var placed = new Dictionary<TreeNode, RectValue>();
+        void Emit(TreeNode n)
+        {
+            // The node sits centred in its level's band, so a level of mixed heights shares one centre line.
+            var mid = depthAt[n.Depth] + levels[n.Depth] / 2f;
+            var depth = direction is "up" or "left" ? total.Depth - mid : mid;
+            var (cx, cy) = across ? (ox + n.Centre, oy + depth) : (ox + depth, oy + n.Centre);
+            var box = new RectValue(cx - n.Width / 2f, cy - n.Height / 2f, n.Width, n.Height);
+            placed[n] = box;
+            boxes[n.Name] = Make(box.X, box.Y, box.Width, box.Height);
+            foreach (var c in n.Children) Emit(c);
+        }
+        Emit(top);
+
+        var edges = new List<object>();
+        foreach (var (n, box) in placed)
+            foreach (var c in n.Children)
+            {
+                var child = placed[c];
+                var (x1, y1, x2, y2) = direction switch
+                {
+                    "down" => (box.X + box.Width / 2f, box.Y + box.Height, child.X + child.Width / 2f, child.Y),
+                    "up" => (box.X + box.Width / 2f, box.Y, child.X + child.Width / 2f, child.Y + child.Height),
+                    "right" => (box.X + box.Width, box.Y + box.Height / 2f, child.X, child.Y + child.Height / 2f),
+                    _ => (box.X, box.Y + box.Height / 2f, child.X + child.Width, child.Y + child.Height / 2f),
+                };
+                // The bend sits halfway across the gap between the two levels, shared by every child of the parent.
+                var bend = across ? (y1 + y2) / 2f : (x1 + x2) / 2f;
+                var elbow = across
+                    ? new object[] { new[] { x1, y1 }, new[] { x1, bend }, new[] { x2, bend }, new[] { x2, y2 } }
+                    : [new[] { x1, y1 }, new[] { bend, y1 }, new[] { bend, y2 }, new[] { x2, y2 }];
+                edges.Add(new Dictionary<string, object>
+                {
+                    ["from"] = n.Name, ["to"] = c.Name, ["x1"] = x1, ["y1"] = y1, ["x2"] = x2, ["y2"] = y2, ["elbow"] = elbow,
+                });
+            }
+
+        const float slack = 0.5f;
+        return new()
+        {
+            ["nodes"] = boxes,
+            ["edges"] = edges.ToArray(),
+            ["bounds"] = Make(ox, oy, w, h),
+            ["fits"] = w <= r.Width + slack && h <= r.Height + slack,
+        };
+    }
     #endregion
 
     #region Child types
     internal readonly record struct RectValue(float X, float Y, float Width, float Height);
 
     private readonly record struct Band(float Offset, float Extent);
+
+    /// <summary>A node of <see cref="Tree"/>: its box, its level, and, once measured and placed, its subtree's extent and centre.</summary>
+    private sealed class TreeNode(string name, float width, float height, int depth, List<TreeNode> children)
+    {
+        public string Name { get; } = name;
+        public float Width { get; } = width;
+        public float Height { get; } = height;
+        public int Depth { get; } = depth;
+        public List<TreeNode> Children { get; } = children;
+        public float Extent { get; set; }
+        public float Centre { get; set; }
+    }
     #endregion
 
     #region Methods (private)
@@ -316,6 +443,35 @@ public class LayoutToolkit
 
     private static float Field(IDictionary dict, string name) =>
         dict.Contains(name) ? Convert.ToSingle(dict[name], CultureInfo.InvariantCulture) : 0f;
+
+    /// <summary>A node of a tree as a script writes it: <c>{ name, size?, children? }</c>, or a bare name for a leaf.</summary>
+    private static TreeNode ReadNode(object? value, (float W, float H) size, HashSet<string> names, int depth)
+    {
+        if (depth > 32) throw new ArgumentException("Layout.tree goes at most 32 levels deep; a deeper one is a list, not a tree to draw.");
+        if (names.Count >= 500) throw new ArgumentException("Layout.tree lays out at most 500 nodes.");
+        var dict = JsInterop.AsDict(value);
+        var name = value is string s ? s : dict?["name"]?.ToString()
+            ?? throw new ArgumentException($"Layout.tree's nodes are {{ name, size?, children? }} or a bare name; got {Describe(value)}.");
+        if (!names.Add(name)) throw new ArgumentException($"Layout.tree: the name '{name}' is used twice; names key the result, so each is unique.");
+        var (w, h) = dict?["size"] is { } own ? Size(own, $"'{name}'s size") : size;
+        var children = dict?["children"] is IEnumerable items and not string
+            ? items.Cast<object?>().Select(c => ReadNode(c, size, names, depth + 1)).ToList()
+            : [];
+        return new TreeNode(name, w, h, depth, children);
+    }
+
+    /// <summary>A box's size as <c>[width, height]</c> or <c>{ width, height }</c>, both above zero.</summary>
+    private static (float W, float H) Size(object value, string what)
+    {
+        var (w, h) = value switch
+        {
+            IEnumerable items and not string when Numbers(items) is [var a, var b] => (a, b),
+            _ when JsInterop.AsDict(value) is { } d && d.Contains("width") && d.Contains("height") => (Field(d, "width"), Field(d, "height")),
+            _ => throw new ArgumentException($"Layout.tree: {what} is [width, height] or {{ width, height }}; got {Describe(value)}."),
+        };
+        if (w <= 0 || h <= 0) throw new ArgumentException($"Layout.tree: {what} needs a width and height above zero, not {w} × {h}.");
+        return (w, h);
+    }
 
     /// <summary>A count becomes equal weights; an array is taken as the weights themselves.</summary>
     private static float[] Weights(object divisions)

@@ -475,8 +475,8 @@ fieldset.fr-choice legend { padding: 0; margin-bottom: var(--space-1); }
 .fr-vtl .vt-stray line { stroke-width: 2; stroke-dasharray: 3 2; }
 .fr-vtl .vt-stray.vt-real line { stroke: var(--failed); }
 .fr-vtl .vt-stray.vt-real circle { fill: var(--failed); }
-.fr-vtl .vt-stray.vt-misread line { stroke: var(--ink-muted); }
-.fr-vtl .vt-stray.vt-misread circle { fill: none; stroke: var(--ink-muted); stroke-width: 1.5; }
+.fr-vtl .vt-stray.vt-misread line, .fr-vtl .vt-stray.vt-pictured line { stroke: var(--ink-muted); }
+.fr-vtl .vt-stray.vt-misread circle, .fr-vtl .vt-stray.vt-pictured circle { fill: none; stroke: var(--ink-muted); stroke-width: 1.5; }
 .fr-vimg { display: block; width: 100%; max-height: 80vh; height: auto; border-radius: var(--radius-md); background: var(--surface-sunken); }
 .fr-vimg .vt-bar rect { fill: color-mix(in srgb, var(--vt) 12%, transparent); stroke: var(--vt); }
 .fr-vimg .vt-bar.vt-missed rect { stroke-dasharray: 6 4; fill: none; }

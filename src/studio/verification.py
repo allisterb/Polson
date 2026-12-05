@@ -108,11 +108,13 @@ def _summary(checks: list[dict[str, Any]], reads: list[dict[str, Any]], events: 
         strays = [s for s in _settled_strays(reads, events)]
         real = sum(1 for s in strays if s["verdict"] == "real")
         misread = sum(1 for s in strays if s["verdict"] == "misread")
-        unsettled = sum(1 for s in strays if s["verdict"] not in ("real", "misread"))
+        pictured = sum(1 for s in strays if s["verdict"] == "pictured")
+        unsettled = sum(1 for s in strays if s["verdict"] not in ("real", "misread", "pictured"))
         lines.append(f"- **Read-backs:** {len(reads)} of {len(pieces)} piece{'s' if len(pieces) != 1 else ''}, the latest of each below. "
                      f"Strays (text the reader reported that the piece does not set, or on a still a line it did not "
-                     f"read): {real} real, {misread} ruled a "
-                     f"misreading, {unsettled} never settled.")
+                     f"read): {real} real, {misread} ruled a misreading, "
+                     + (f"{pictured} lettering inside a photograph, " if pictured else "")
+                     + f"{unsettled} never settled.")
     stamp = _times(events)
     if stamp:
         lines.append(f"- **Recorded:** {stamp}.")

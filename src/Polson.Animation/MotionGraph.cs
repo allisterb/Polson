@@ -1225,7 +1225,7 @@ public sealed class MotionNodeFactory
         return (Of("attack"), Of("release"), Of("settle"));
     }
 
-    private static MotionEase Ease(object value, string who) => value.ToString()?.Trim().ToLowerInvariant() switch
+    internal static MotionEase Ease(object value, string who) => value.ToString()?.Trim().ToLowerInvariant() switch
     {
         "auto" or "tcb" => MotionEase.Auto,
         "constant" or "hold" => MotionEase.Constant,

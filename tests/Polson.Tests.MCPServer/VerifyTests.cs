@@ -534,6 +534,43 @@ public class VerifyTests : TestsRuntime, IDisposable
     }
 
     /// <summary>
+    /// A delivered photograph's credit line is its terms, not a claim: "CC BY 4.0" read as a figure would fail the read-back
+    /// of a lesson that credited its portrait. Only a credit the session delivered is one; the same words set by hand are not.
+    /// </summary>
+    [Fact]
+    public async Task TestAPhotographsCreditIsSourcedByThePhotograph()
+    {
+        var photos = new global::Polson.ExtendedMind.Photos.PhotoToolkit(new OnePhoto(), new global::Polson.ExtendedMind.Photos.PhotoBudget(2));
+        var none = new Dictionary<string, string>();
+        Assert.Equal(("unsourced figure", "no source for 4.0"), new FilmSources(root, null, photos).Classify("Photo: Ann Example, CC BY 4.0", none));
+
+        var venn = await photos.Of("John Venn");
+        Assert.Equal("Photo: Ann Example, CC BY 4.0", venn.CreditLine());
+        var sources = new FilmSources(root, null, photos);
+        Assert.Equal(("photo credit", "John Venn"), sources.Classify("Photo: Ann Example, CC BY 4.0", none));
+        Assert.True(sources.Wholly("PHOTO: ANN EXAMPLE, CC BY 4.0", none, null));
+        Assert.Equal(("unsourced figure", "no source for 1834"), sources.Classify("John Venn, 1834", none));
+    }
+
+    /// <summary>A photograph source with one subject, so a credit can be delivered without the network.</summary>
+    private sealed class OnePhoto : global::Polson.ExtendedMind.Photos.IPhotoSource
+    {
+        public string Name => "test";
+
+        public Task<global::Polson.ExtendedMind.Photos.SubjectMatch> Resolve(string subject,
+            global::Polson.ExtendedMind.Photos.PhotoOptions options, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new global::Polson.ExtendedMind.Photos.SubjectMatch
+            {
+                Success = true, Query = subject, Title = subject, Description = "English logician", File = "File:Venn.jpg",
+                Licence = new() { Name = "CC BY 4.0", Artist = "Ann Example" },
+            });
+
+        public Task<global::Polson.ExtendedMind.Photos.PhotoFetch> Fetch(global::Polson.ExtendedMind.Photos.SubjectMatch match,
+            global::Polson.ExtendedMind.Photos.PhotoOptions options, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new global::Polson.ExtendedMind.Photos.PhotoFetch { Success = true, Bytes = [1, 2, 3], Width = 1, Height = 1 });
+    }
+
+    /// <summary>
     /// End to end on a real encode: one text read as set, one read with another figure, one reading of nothing set. The
     /// strays' frames are saved and they stay pending — the check does not pass — until settled after looking.
     /// </summary>
@@ -589,6 +626,15 @@ public class VerifyTests : TestsRuntime, IDisposable
         Assert.Throws<ArgumentException>(() => later.Stray(1, "maybe"));
         var silent = Assert.Throws<ArgumentException>(() => later.Stray(1, "misread"));   // a misreading says what was seen
         Assert.Contains("say what the frame shows", silent.Message);
+
+        // Lettering inside a photograph is the photograph's, and only a photograph the studio delivered has any.
+        var photos = new global::Polson.ExtendedMind.Photos.PhotoToolkit(new OnePhoto(), new global::Polson.ExtendedMind.Photos.PhotoBudget(1));
+        var unphotographed = new VerifyToolkit(video, root, session, (type, _) => recorded.Add(type), photos: photos);
+        Assert.Contains("none was delivered", Assert.Throws<ArgumentException>(() => unphotographed.Stray(2, "pictured", "the placard")).Message);
+        await photos.Of("Spinning jenny");
+        Assert.Contains("say what the frame shows", Assert.Throws<ArgumentException>(() => unphotographed.Stray(2, "pictured")).Message);
+        var pictured = unphotographed.Stray(2, "pictured", "the museum placard in the photograph of the spinning jenny");
+        Assert.True((bool)pictured["passed"]!);
     }
 
     /// <summary>
