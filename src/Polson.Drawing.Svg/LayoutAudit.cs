@@ -80,7 +80,10 @@ public static class LayoutAudit
         var found = new List<string>();
         found.AddRange(OnTopOfEachOther(upright));
         found.AddRange(OffThePage(upright, page));
-        found.AddRange(AcrossShapes(shapes, upright));
+        // Against shapes, only the printed part of a line is measured: what runs off the page is OffThePage's to say, and a
+        // ground the size of the page otherwise read as a shape the line straddled (a planted fault, 2026-12-06).
+        found.AddRange(AcrossShapes(shapes, [.. upright.Where(l => l.Bounds.IntersectsWith(page)).Select(l => page.Contains(l.Bounds) ? l
+            : new TypeLine(l.Words, SKRect.Intersect(l.Bounds, page), l.SizePaper, l.Upright, l.Exempt, l.Order, l.CapPaper))]));
         found = [.. found.Distinct(StringComparer.Ordinal)];
 
         return found.Count <= MaxReported
