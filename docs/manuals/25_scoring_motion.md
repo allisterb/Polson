@@ -358,8 +358,10 @@ the part is still and so is everything around it, and nothing tells the eye whic
 from a word to the part is the one thing moving, so the eye follows it there. `comp.callout` does this: the label, then
 an arrow writing on from it to the target, its label placed off the drawing and inside title-safe. One callout at a
 time, as with any other idea; read `callout.problems` once the scene is drawn, since a label that covers a shape added
-after it was placed is a callout that has upstaged the drawing. (The order, word before arrow, is this studio's choice;
-§2.4 says only that the eye must be sent to one place.)
+after it was placed is a callout that has upstaged the drawing. The arrow has two limits of its own, after Visualize's
+measured look checks: past four fifths of the frame's shorter side it no longer reads as pointing, and laid along another
+part for a quarter of it, it reads as part of that part. (The order, word before arrow, is this studio's choice; §2.4
+says only that the eye must be sent to one place.)
 
 ### 5g. Follow-through, overlap, and the order of keying
 

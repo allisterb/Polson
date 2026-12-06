@@ -127,6 +127,61 @@ public class MotionCalloutTests : TestsRuntime
         Assert.Equal(c.Tip, again.Tip);
     }
 
+    /// <summary>The leader checks a callout's problems carry, by the words each one's sentence is known by.</summary>
+    private static string[] Leader(MotionCallout c) =>
+        [.. c.Problems.Select(p => p.Contains("of the frame's shorter side long") ? "long" : p.Contains("is painted over") ? "painted" : null).OfType<string>()];
+
+    /// <summary>The Venn diagram with a key box in its upper right: the clean scene the leader faults are planted in.</summary>
+    private static MotionComposition Keyed()
+    {
+        var comp = Venn();
+        comp.Rectangle(Opts(("point1", new[] { 1060d, 140d }), ("point2", new[] { 1200d, 350d }), ("color", "#2a9d8f"), ("desc", "key")));
+        return comp;
+    }
+
+    /// <summary>
+    /// The two leader checks, each proved the way Visualize proves its look checks: the clean scene's callouts say neither,
+    /// even an arrow that runs through the circle it points into, and each planted fault says its own.
+    /// </summary>
+    [Fact]
+    public void TestEachLeaderCheckSaysItsPlantedFaultAndNotTheCleanScene()
+    {
+        var clean = Keyed();
+        MotionCallout[] good =
+        [
+            clean.Callout(Opts(("target", new[] { 640d, 380d }), ("text", "A ∩ B"), ("family", "Arial"))),
+            clean.Callout(Opts(("target", "set A"), ("text", "set A"), ("family", "Arial"))),
+            clean.Callout(Opts(("target", "set B"), ("text", "set B"), ("family", "Arial"))),
+            clean.Callout(Opts(("target", "key"), ("text", "key"), ("family", "Arial"))),
+            // Into A, from outside it: the circle under the target is what the arrow names, so is not counted.
+            clean.Callout(Opts(("target", new[] { 600d, 380d }), ("text", "only in A"), ("family", "Arial"), ("at", new[] { 200d, 380d }), ("bend", 0d), ("rough", 0d))),
+        ];
+        foreach (var c in good) Assert.Empty(Leader(c));
+
+        (string Plant, Func<MotionComposition, MotionCallout> Make, string Says)[] plants =
+        [
+            ("a corner-to-corner leader", comp => comp.Callout(Opts(("target", new[] { 1150d, 600d }), ("text", "far"), ("family", "Arial"), ("at", new[] { 140d, 90d }))), "long"),
+            ("a leader down through the key to a point below it", comp => comp.Callout(Opts(("target", new[] { 1130d, 380d }), ("text", "below"), ("family", "Arial"),
+                ("at", new[] { 1130d, 90d }), ("bend", 0d), ("rough", 0d))), "painted"),
+        ];
+        foreach (var (plant, make, says) in plants)
+            Assert.True(Leader(make(Keyed())).Contains(says), $"{plant} does not say it is {says}.");
+
+        // The sentence names the part and how far, in the frame's terms.
+        var over = Keyed().Callout(Opts(("target", new[] { 1130d, 380d }), ("text", "below"), ("family", "Arial"), ("at", new[] { 1130d, 90d }), ("bend", 0d), ("rough", 0d)));
+        Assert.Contains(over.Problems, p => p.Contains("painted over 'key' for 29% of the frame's shorter side"));
+    }
+
+    /// <summary>A shape the arrow crosses briefly, as an arrow passes over a line, is not painted over: it is the length that counts.</summary>
+    [Fact]
+    public void TestAnArrowCrossingAThinLineIsNotPaintedOverIt()
+    {
+        var comp = Venn();
+        comp.Rectangle(Opts(("point1", new[] { 1000d, 100d }), ("point2", new[] { 1006d, 620d }), ("color", "#000000"), ("desc", "rule")));
+        var c = comp.Callout(Opts(("target", new[] { 1150d, 380d }), ("text", "past it"), ("family", "Arial"), ("at", new[] { 820d, 160d }), ("bend", 0d), ("rough", 0d)));
+        Assert.Empty(Leader(c));
+    }
+
     [Fact]
     public void TestACalloutExportsAndRefusesWhatItCannotDo()
     {

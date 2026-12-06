@@ -31,11 +31,11 @@ using SkiaSharp;
 public sealed class MotionCallout
 {
     #region Constructors
-    internal MotionCallout(MotionLayerList stack, MotionGroup group, MotionText label, string side, SKRect box, SKPoint tail,
-        SKPoint tip, SKPoint[] shaft, double shown, double until, double pad)
+    internal MotionCallout(MotionLayerList stack, MotionGroup group, MotionText label, string side, SKRect box, SKRect target,
+        SKPoint tail, SKPoint tip, SKPoint[] shaft, double shown, double until, double pad, double gap)
     {
-        (this.stack, Group, Label, Side, this.box, this.tail, this.tip, this.shaft, Shown, this.until, this.pad) =
-            (stack, group, label, side, box, tail, tip, shaft, shown, until, pad);
+        (this.stack, Group, Label, Side, this.box, this.target, this.tail, this.tip, this.shaft, Shown, this.until, this.pad, this.gap) =
+            (stack, group, label, side, box, target, tail, tip, shaft, shown, until, pad, gap);
     }
     #endregion
 
@@ -66,18 +66,19 @@ public sealed class MotionCallout
 
     /// <summary>
     /// What is wrong with it now, as sentences; empty when nothing is. The label outside title-safe, the label over other
-    /// ink, the arrow across a text or off the frame, all while it shows, against everything in the stack at the time this
-    /// is read. Shapes covering two fifths of the frame or more are taken as grounds and not counted.
+    /// ink, the arrow across a text or off the frame, the arrow longer than 80% of the frame's shorter side, or painted over
+    /// a shape other than its target for more than 25% of it, all while it shows, against everything in the stack at the
+    /// time this is read. Shapes covering two fifths of the frame or more are taken as grounds and not counted.
     /// </summary>
-    public string[] Problems => [.. MotionLayerList.CalloutProblems(stack, Group.Layer, box, shaft, Shown, until, pad, Label, Group)];
+    public string[] Problems => [.. MotionLayerList.CalloutProblems(stack, Group.Layer, box, target, shaft, Shown, until, pad, gap, Label, Group)];
     #endregion
 
     #region Fields
     private readonly MotionLayerList stack;
-    private readonly SKRect box;
+    private readonly SKRect box, target;
     private readonly SKPoint tail, tip;
     private readonly SKPoint[] shaft;
-    private readonly double until, pad;
+    private readonly double until, pad, gap;
     #endregion
 }
 
@@ -92,6 +93,10 @@ public abstract partial class MotionLayerList
     ];
 
     private const double CalloutFade = 0.3, CalloutHead = 0.15;
+
+    // In the frame's shorter side, after Visualize's look checks (MIT): its worst good page, a bicycle derailleur, measured
+    // 0.74 and 0.19. A leader past 0.8 no longer reads as pointing; one painted over another part for 0.25 reads as part of it.
+    private const double LeaderLong = 0.8, LeaderCross = 0.25;
     #endregion
 
     #region Methods
@@ -244,7 +249,7 @@ public abstract partial class MotionLayerList
             ["amount"] = Shows(headAt),
         });
 
-        return new MotionCallout(this, group, label, side, labelBox, tail, tip, points, shown, until, pad);
+        return new MotionCallout(this, group, label, side, labelBox, target, tail, tip, points, shown, until, pad, gap);
 
         static MotionNode Shows(double at) => Keys(MotionType.Real, (at - 0.001, 0, MotionEase.Constant), (at, 1, MotionEase.Constant));
     }
@@ -252,11 +257,12 @@ public abstract partial class MotionLayerList
 
     #region Internal methods
     /// <summary>What a callout covers or crosses now: see <see cref="MotionCallout.Problems"/>.</summary>
-    internal static IEnumerable<string> CalloutProblems(MotionLayerList stack, MotionLayer own, SKRect box, SKPoint[] shaft,
-        double shown, double until, double pad, MotionText label, MotionGroup group)
+    internal static IEnumerable<string> CalloutProblems(MotionLayerList stack, MotionLayer own, SKRect box, SKRect target,
+        SKPoint[] shaft, double shown, double until, double pad, double gap, MotionText label, MotionGroup group)
     {
         var root = stack.Root!;
         var words = label.Text.Replace('\n', ' ');
+        var shorter = Math.Min(root.ViewRect.Width, root.ViewRect.Height);
 
         if (label.BoundsAt(shown, new Hashtable { ["frame"] = true }) is { } b)
         {
@@ -272,32 +278,68 @@ public abstract partial class MotionLayerList
                 yield return $"the callout '{words}' runs off the frame: it spans {F(x)}, {F(y)} to {F(x + w)}, {F(y + h)} px.";
         }
 
+        // The arrow as drawn, in stretches: each one's length on the frame, and its midpoint to test against other ink.
+        var fine = shaft.Zip(shaft.Skip(1)).SelectMany(s => Enumerable.Range(0, 4).Select(i => s.First + new SKPoint(
+            (s.Second.X - s.First.X) * i / 4f, (s.Second.Y - s.First.Y) * i / 4f))).Append(shaft[^1]).ToArray();
+        var framed = stack.SpaceAt(shown).Space.Plane.MapPoints(fine);
+        var stretch = framed.Zip(framed.Skip(1), (a, b) => (double)SKPoint.Distance(a, b)).ToArray();
+        var mids = fine.Zip(fine.Skip(1), (a, b) => new SKPoint((a.X + b.X) / 2, (a.Y + b.Y) / 2)).ToArray();
+        if (stretch.Sum() is var length && length > LeaderLong * shorter)
+            yield return $"the arrow from '{words}' is {P(length)} of the frame's shorter side long, over {P(LeaderLong * shorter)}: "
+                + "that far from its target a label no longer reads as naming it. Put it nearer, with a side or a closer at.";
+
+        // What the arrow points at is not counted against it, as it must reach into it: a shape whose ink is under the
+        // target's centre or the arrow's tip, and the pieces of a target that is a group or a box.
+        var aimed = Grow(target, gap);
+        var probe = mids.Append(new SKPoint(target.MidX, target.MidY)).Append(shaft[^1]).ToArray();
+
         var covered = new Dictionary<string, double>();
         var crossed = new Dictionary<string, double>();
+        var painted = new Dictionary<object, (string Name, double Length, double Time)>();
         foreach (var t in CalloutTimes(shown, until))
-            foreach (var p in stack.PartsAt(t, own))
+        {
+            var over = new Dictionary<object, (string Name, bool[] Hits)>();
+            var targets = new HashSet<object>();
+            foreach (var p in stack.PartsAt(t, own, probe))
             {
                 var name = Name(p.Layer, p.Name);
                 if (Overlap(Grow(box, pad), p.Box) > 0) covered.TryAdd(name, t);
                 if (p.Layer is MotionTextLayer && Crosses(shaft, p.Box)) crossed.TryAdd(name, t);
+                // A shape's parts under one desc are one part; a text crossed is already said above.
+                if (p.Hits is not { } hits || p.Layer is MotionTextLayer) continue;
+                var key = (object?)p.Name ?? p.Layer;
+                if (hits[^1] || hits[^2] || aimed.Contains(p.Box)) targets.Add(key);
+                over[key] = over.TryGetValue(key, out var was) ? (name, [.. was.Hits.Zip(hits, (a, b) => a || b)]) : (name, hits);
             }
+            foreach (var (key, (name, hits)) in over.Where(o => !targets.Contains(o.Key)))
+                if (stretch.Select((s, i) => hits[i] ? s : 0).Sum() is var run && run > (painted.TryGetValue(key, out var most) ? most.Length : 0))
+                    painted[key] = (name, run, t);
+        }
         foreach (var (name, t) in covered)
             yield return $"the label '{words}' covers {name} at {F(t)} s.";
         foreach (var (name, t) in crossed)
             yield return $"the arrow from '{words}' crosses {name} at {F(t)} s.";
+        foreach (var (name, run, t) in painted.Values.Where(v => v.Length > LeaderCross * shorter))
+            yield return $"the arrow from '{words}' is painted over {name} for {P(run)} of the frame's shorter side at {F(t)} s, "
+                + $"over {P(LeaderCross * shorter)}, and reads as part of it. Put the label on its target's open side, or give at.";
 
         static string F(double v) => MotionAxes.Label(Math.Round(v, 1));
+        string P(double v) => $"{Math.Round(100 * v / shorter)}%";
     }
 
     /// <summary>
     /// Every visible shape below this stack at <paramref name="time"/> with its ink box in this stack's units and the nearest
-    /// <c>desc</c> naming it, leaving out <paramref name="skip"/> and grounds (two fifths of the frame or more).
+    /// <c>desc</c> naming it, leaving out <paramref name="skip"/> and grounds (two fifths of the frame or more); with
+    /// <paramref name="probe"/>, which of those points (in this stack's units) each one's ink covers, or null when its box
+    /// misses them all.
     /// </summary>
-    internal List<(MotionLayer Layer, string? Name, SKRect Box)> PartsAt(double time, MotionLayer? skip)
+    internal List<(MotionLayer Layer, string? Name, SKRect Box, bool[]? Hits)> PartsAt(double time, MotionLayer? skip, SKPoint[]? probe = null)
     {
-        var parts = new List<(MotionLayer, string?, SKRect)>();
+        var parts = new List<(MotionLayer, string?, SKRect, bool[]?)>();
         if (!SpaceAt(time).Space.Plane.TryInvert(out var outer)) return parts;
         var ground = Root is { } root ? root.ViewRect.Width * root.ViewRect.Height * 0.4 : double.MaxValue;
+        probe = probe is { Length: > 0 } ? probe : null;
+        var reach = probe is null ? SKRect.Empty : new SKRect(probe.Min(p => p.X), probe.Min(p => p.Y), probe.Max(p => p.X), probe.Max(p => p.Y));
         Walk(this, null);
         return parts;
 
@@ -320,7 +362,9 @@ public abstract partial class MotionLayerList
                 if (ink is null || ink.IsEmpty) continue;
                 ink.Transform(SKMatrix.Concat(outer, space.Plane));
                 var box = ink.TightBounds;
-                if (box.Width * box.Height < ground) parts.Add((layer, mine, box));
+                if (box.Width * box.Height >= ground) continue;
+                var touches = probe is not null && box.Left <= reach.Right && box.Right >= reach.Left && box.Top <= reach.Bottom && box.Bottom >= reach.Top;
+                parts.Add((layer, mine, box, touches ? [.. probe!.Select(q => box.Contains(q) && ink.Contains(q.X, q.Y))] : null));
             }
         }
     }
