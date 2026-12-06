@@ -503,7 +503,7 @@ public partial class ConstructiveDrawingToolkit
             throw new ArgumentException($"{who}: '{name}' is not a shape or a line. {usage}");
         }
 
-        switch (shapesObj)
+        switch (JsInterop.FromClr(shapesObj))
         {
             case IDictionary<string, object?> generic:
                 if (generic.TryGetValue("groups", out var g1) && g1 is not CanvasPath) return ReadNamedPaths(g1!, who);

@@ -272,7 +272,7 @@ public class SkiaShaderApi
 
         var uniforms = new SKRuntimeEffectUniforms(effect);
 
-        if (uniformsObj is IDictionary dict)
+        if (JsInterop.AsDict(uniformsObj) is IDictionary dict)
         {
             foreach (DictionaryEntry entry in dict)
             {
@@ -280,13 +280,6 @@ public class SkiaShaderApi
                 if (string.IsNullOrEmpty(key)) continue;
 
                 SetUniformValue(uniforms, key, entry.Value);
-            }
-        }
-        else if (uniformsObj is IDictionary<string, object?> strDict)
-        {
-            foreach (var kvp in strDict)
-            {
-                SetUniformValue(uniforms, kvp.Key, kvp.Value);
             }
         }
 
@@ -350,7 +343,7 @@ public class SkiaShaderApi
 
         var children = new SKRuntimeEffectChildren(effect);
 
-        if (childrenObj is IDictionary dict)
+        if (JsInterop.AsDict(childrenObj) is IDictionary dict)
         {
             foreach (DictionaryEntry entry in dict)
             {
@@ -359,14 +352,6 @@ public class SkiaShaderApi
 
                 var shader = ResolveShader(entry.Value);
                 if (shader != null) children[key] = shader;
-            }
-        }
-        else if (childrenObj is IDictionary<string, object?> strDict)
-        {
-            foreach (var kvp in strDict)
-            {
-                var shader = ResolveShader(kvp.Value);
-                if (shader != null) children[kvp.Key] = shader;
             }
         }
 

@@ -1,5 +1,20 @@
 # Polson Engine
 
+## About
+Polson Engine is a standalone procedural drawing and animation engine designed for agents. It provides a sandboxed JavaScript engine 
+with multiple safey features, a JavaScript SDK with raster and vector drawing and animation APIs and toolkits, 
+and a Skia renderer which outputs image and video formats like `.webp` and `.mp4`. It is exposed to agents as a 
+Code Mode MCP server with one main `ExecuteScript` tool, together with tools
+for searching and reading the SDK reference, measuring and comparing images, scanning text, and
+. a `RenderSvg` tool for rendering SVG documents.
+
+Multimodal agents draw and animate by writing code for the engine which then renders and returns the result which can be inspected visually by the agent.
+Using a procedral engines allows a dual representation of visual content: the code is a compact, editable representation of the image or animation, and the rendered result is a visual representation of the code. This allows agents to reason about visual content in a symbolic way, and to generate new content by modifying existing code.
+
+
+The engine does not depend on any embedded browser or GUI framework which allows it to be very lightweight and fast for rendrering.
+SDK for drawing, and a command-line and HTTP server that runs scripts in a sandbox. It is
+
 A JavaScript drawing engine, run as a command or served to an agent over the Model Context Protocol. A script draws
 with a Snap.svg-style vector API (`Snap`), an HTML-canvas-style raster API (`createCanvas`), and toolkits built on them:
 construction drawing (`Drawing`), logos (`Logo`), charts (`Chart`), scenes, meshes and characters (`Mesh`, `Face`,
@@ -8,6 +23,13 @@ headlessly with Skia and returns PNG, WebP, JPEG, SVG or print PDF.
 
 It is the drawing half of the Polson studio, without the studio: no cloud services, no design manuals, no workflows.
 
+
+## Features
+
+* canvas2D  raster drawing API
+* Snap.svg-style vector drawing API
+* Animation API based on SynfigStudio and EffectCraft
+* Drawing, Logo, Chart, Mesh, Face, Character and Motion toolkits
 ## Running it
 
 One executable per platform, with nothing to install:

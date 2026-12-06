@@ -225,6 +225,7 @@ public static partial class SnapAttributes
     {
         ArgumentNullException.ThrowIfNull(element);
         if (attributes is null) return;
+        attributes = JsInterop.FromClr(attributes);
 
         if (attributes is IDictionary<string, object?> dict)
         {
