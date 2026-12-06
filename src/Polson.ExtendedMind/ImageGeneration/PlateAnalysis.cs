@@ -115,27 +115,32 @@ public static class PlateAnalysis
     /// boundary separates a mask from a night sky. What does separate them is agreement with the
     /// silhouette actually sent: 99% overlap for an inpainted plate against 61% for an unrelated one.
     /// </param>
-    public static PlateMetrics MeasurePlate(SKBitmap plate, QuietRegion requested, SKBitmap? blocking = null)
+    /// <param name="drawn">
+    /// The plate was drawn in a medium (under <c>Assets.look</c>), whose darkest tone is a wash rather than black, so the
+    /// quiet band is judged against the rest of the picture instead of an absolute ceiling — and, since a mid-dark band
+    /// can hold detail that a black one cannot, it must also be flat.
+    /// </param>
+    public static PlateMetrics MeasurePlate(SKBitmap plate, QuietRegion requested, SKBitmap? blocking = null, bool drawn = false)
     {
         ArgumentNullException.ThrowIfNull(plate);
 
         int w = plate.Width, h = plate.Height;
         var bands = new double[3];
+        var busy = new double[3];
 
         for (var band = 0; band < 3; band++)
         {
-            double sum = 0;
-            var n = 0;
+            var samples = new List<double>();
             for (var y = band * h / 3; y < (band + 1) * h / 3; y += 2)
             {
                 for (var x = 0; x < w; x += 2)
                 {
-                    sum += Luminance(plate.GetPixel(x, y));
-                    n++;
+                    samples.Add(Luminance(plate.GetPixel(x, y)));
                 }
             }
 
-            bands[band] = n == 0 ? 0 : sum / n;
+            bands[band] = samples.Count == 0 ? 0 : samples.Average();
+            busy[band] = BusyShare(samples);
         }
 
         double wx = 0, wy = 0, ws = 0;
@@ -166,7 +171,8 @@ public static class PlateAnalysis
             QuietY = darkest / 3.0,
             QuietWidth = 1,
             QuietHeight = 1.0 / 3,
-            QuietRegionHonoured = IsQuietHonoured(requested, bands),
+            BandDetail = busy,
+            QuietRegionHonoured = drawn ? IsDrawnQuietHonoured(requested, bands, busy) : IsQuietHonoured(requested, bands),
             HasBakedMask = blocking is not null && MaskAgreement(plate, blocking) >= BakedMaskIoU,
         };
     }
@@ -421,6 +427,75 @@ public static class PlateAnalysis
         using var canvas = new SKCanvas(output);
         canvas.DrawBitmap(scaled, (width - sw) / 2f, (height - sh) / 2f, Sampling, null);
         return output;
+    }
+
+    /// <summary>
+    /// A mount round a plate, cropped off: a margin of one flat colour on all four sides, and the drawn edge just inside
+    /// it. Null when there is none.
+    /// </summary>
+    /// <remarks>
+    /// A plate asked for in a drawn medium comes back mounted (style-lock probe, 2026-12-05): "scissor-cut edges" gave a
+    /// white margin round the picture even when told to fill the frame. All four sides must carry the margin, in one
+    /// colour, so a flat sky at the top and a dark band at the foot are never mistaken for one; and no side may lose more
+    /// than <paramref name="maxShare"/> of the plate.
+    /// </remarks>
+    public static SKBitmap? TrimBorder(SKBitmap plate, double maxShare = 0.08)
+    {
+        ArgumentNullException.ThrowIfNull(plate);
+        int w = plate.Width, h = plate.Height;
+        if (w < 32 || h < 32) return null;
+
+        static int Gap(SKColor a, SKColor b) =>
+            Math.Max(Math.Abs(a.Red - b.Red), Math.Max(Math.Abs(a.Green - b.Green), Math.Abs(a.Blue - b.Blue)));
+
+        // A line is flat when nearly all of it, between from and to, sits near its own median; its colour is that median.
+        SKColor? Flat(bool row, int index, int from, int to)
+        {
+            var line = new SKColor[to - from];
+            for (var i = from; i < to; i++) line[i - from] = row ? plate.GetPixel(i, index) : plate.GetPixel(index, i);
+            var n = line.Length;
+            var median = new SKColor(
+                line.Select(c => c.Red).Order().ElementAt(n / 2),
+                line.Select(c => c.Green).Order().ElementAt(n / 2),
+                line.Select(c => c.Blue).Order().ElementAt(n / 2));
+            return line.Count(c => Gap(c, median) <= 24) >= n * 0.97 ? median : null;
+        }
+
+        // The margin's depth from one side, and its colour: whole lines of one flat colour.
+        (int Depth, SKColor Colour)? Margin(bool row, Func<int, int> at, int limit)
+        {
+            var length = row ? w : h;
+            if (Flat(row, at(0), 0, length) is not { } colour) return null;
+            var depth = 1;
+            while (depth < limit && Flat(row, at(depth), 0, length) is { } next && Gap(next, colour) <= 24) depth++;
+            return depth >= 2 && depth < limit ? (depth, colour) : null;
+        }
+
+        int maxRows = (int)(h * maxShare), maxColumns = (int)(w * maxShare);
+        if (Margin(true, i => i, maxRows) is not { } top
+            || Margin(true, i => h - 1 - i, maxRows) is not { } bottom
+            || Margin(false, i => i, maxColumns) is not { } left
+            || Margin(false, i => w - 1 - i, maxColumns) is not { } right)
+            return null;
+        if (new[] { bottom.Colour, left.Colour, right.Colour }.Any(c => Gap(c, top.Colour) > 24)) return null;
+
+        // Then the mount's drawn edge just inside it: up to four more flat lines of any colour, measured between the
+        // margins either side, where the margin's own colour would otherwise make the line look patterned.
+        int Edge(bool row, Func<int, int> at, int depth, int from, int to, int limit)
+        {
+            for (var k = 0; k < 4 && depth < limit && Flat(row, at(depth), from, to) is not null; k++) depth++;
+            return depth;
+        }
+        int t = Edge(true, i => i, top.Depth, left.Depth, w - right.Depth, maxRows),
+            b = Edge(true, i => h - 1 - i, bottom.Depth, left.Depth, w - right.Depth, maxRows),
+            l = Edge(false, i => i, left.Depth, top.Depth, h - bottom.Depth, maxColumns),
+            r = Edge(false, i => w - 1 - i, right.Depth, top.Depth, h - bottom.Depth, maxColumns);
+
+        var area = SKRectI.Create(l, t, w - l - r, h - t - b);
+        var trimmed = new SKBitmap(area.Width, area.Height);
+        using var canvas = new SKCanvas(trimmed);
+        canvas.DrawBitmap(plate, area, SKRect.Create(area.Width, area.Height));
+        return trimmed;
     }
 
     /// <summary>Converts to a single-channel-looking grey bitmap for use as a matte.</summary>
@@ -872,6 +947,30 @@ public static class PlateAnalysis
         _ => true,
     };
 
+    /// <summary>The quiet band of a drawn plate: well under the opposite band, below a quarter grey, and flat.</summary>
+    static bool IsDrawnQuietHonoured(QuietRegion requested, double[] bands, double[] busy) => requested switch
+    {
+        QuietRegion.LowerThird => IsDrawnQuiet(bands[2], bands[0], busy[2]),
+        QuietRegion.UpperThird => IsDrawnQuiet(bands[0], bands[2], busy[0]),
+        _ => true,
+    };
+
+    static bool IsDrawnQuiet(double quiet, double opposite, double busy) =>
+        quiet < DrawnQuietCeiling && quiet <= opposite * DrawnQuietShare && busy <= DrawnQuietBusy;
+
+    /// <summary>Share of samples more than <see cref="BusyStep"/> from the band's median: marks, not wash texture.</summary>
+    static double BusyShare(List<double> samples)
+    {
+        if (samples.Count == 0)
+        {
+            return 0;
+        }
+
+        var sorted = samples.Order().ToArray();
+        var median = sorted[sorted.Length / 2];
+        return (double)samples.Count(l => Math.Abs(l - median) > BusyStep) / samples.Count;
+    }
+
     /// <summary>
     /// Crops one axis by <paramref name="m"/> and cross-fades the leading strip with the content
     /// that follows the new trailing edge, so the axis wraps continuously.
@@ -957,6 +1056,14 @@ public static class PlateAnalysis
 
     const double BrightThreshold = 120;
     const double QuietCeiling = 8;
+
+    // A drawn medium's black is a wash: the 2026-12-05 watercolour harbour's quiet lower third measured 46 under a sky of
+    // 138, flat but for one hull's edge. These hold it to what makes a band usable behind silhouettes — much darker than
+    // the rest, darker than a quarter grey, and nearly free of marks.
+    const double DrawnQuietCeiling = 64;
+    const double DrawnQuietShare = 0.4;
+    const double DrawnQuietBusy = 0.15;
+    const double BusyStep = 32;
 
     /// <summary>Columns/rows this close to the seam are excluded from the neighbour baseline.</summary>
     const int SeamGuard = 3;

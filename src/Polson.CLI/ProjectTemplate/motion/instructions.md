@@ -384,7 +384,12 @@ full are at `polson://sdk/core/Assets`; how to word a request is Manual 16 (`pol
   first; hold a picture inside a shape with a matte (a luma matte is the matte, `comp.lumaKey()`, then the picture with
   `blend: 'onto'`, in one group); tint a brought-in picture to the palette with a flat colour at `blend: 'color'` over it
   desaturated; and grain everything last with `comp.noise`, §16d's recipe, on the native composite.
-- **Say what you brought in**, in `direction.md`: each asset's `id`, its descriptor, and what it is for.
+- **Set the film's look before the first `cutout` or `backdrop`**: `await Assets.look('<the medium, line, edges and
+  palette the board settled on>')`, once, and look at the sheet it returns. Every later cutout and backdrop is drawn in
+  it with nothing passed; without it, each comes back in a hand of its own and the film reads as a collage (Manual 16
+  §8a). Name the medium, never the paper it sits on: lay the paper down yourself.
+- **Say what you brought in**, in `direction.md`: each asset's `id`, its descriptor, and what it is for; and the look's
+  words and `id`.
 
 ### Setting the type
 

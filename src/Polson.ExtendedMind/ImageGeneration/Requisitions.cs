@@ -114,6 +114,9 @@ public sealed record BackdropOptions
     public int Quality { get; init; } = 85;
 
     public string? Model { get; init; }
+
+    /// <summary>Draw it in the project's look (<c>Assets.look</c>), when one is set. <c>false</c> draws this one outside it.</summary>
+    public bool Look { get; init; } = true;
 }
 
 /// <summary>Options for <c>ExtendedMind.matte(...)</c>. Returns one channel, never RGB.</summary>
@@ -360,6 +363,9 @@ public sealed record PlateMetrics
     /// collection property must not alternate its runtime type between calls.</remarks>
     public required double[] BandLuminance { get; init; }
 
+    /// <summary>Share of each third, top to bottom, that is marks rather than wash: further than 32 from its median luminance.</summary>
+    public double[] BandDetail { get; init; } = [];
+
     /// <summary>Darkest large region, in normalised coordinates: where foreground can safely sit.</summary>
     public required double QuietX { get; init; }
     public required double QuietY { get; init; }
@@ -381,6 +387,7 @@ public sealed record PlateMetrics
         ["keyLightX"] = KeyLightX,
         ["keyLightY"] = KeyLightY,
         ["bandLuminance"] = BandLuminance,
+        ["bandDetail"] = BandDetail,
         ["quietX"] = QuietX,
         ["quietY"] = QuietY,
         ["quietWidth"] = QuietWidth,
@@ -413,6 +420,12 @@ public sealed record BackdropPlate : RequisitionResult, IDataUriSource
     /// <summary>True when this plate survives foreground iteration.</summary>
     public bool IsReusable => BoundTo is null;
 
+    /// <summary>The <c>id</c> of the project look it was drawn in, or null when none applied.</summary>
+    public string? Look { get; init; }
+
+    /// <summary>True when a mount round the plate was cropped off (<see cref="PlateAnalysis.TrimBorder"/>).</summary>
+    public bool Trimmed { get; init; }
+
     public string ToDataUri() => Bytes.Length > 0
         ? $"data:{MimeType};base64,{Convert.ToBase64String(Bytes)}"
         : string.Empty;
@@ -428,6 +441,8 @@ public sealed record BackdropPlate : RequisitionResult, IDataUriSource
         json["metrics"] = Metrics?.ToJSON();
         json["boundTo"] = BoundTo;
         json["isReusable"] = IsReusable;
+        json["look"] = Look;
+        json["trimmed"] = Trimmed;
         return json;
     }
 }
@@ -565,6 +580,9 @@ public sealed record CutoutAsset : RequisitionResult, IDataUriSource
     /// <summary>The ids of the sheets passed as <see cref="CutoutOptions.Reference"/>. Empty when none was.</summary>
     public IReadOnlyList<string> References { get; init; } = [];
 
+    /// <summary>The <c>id</c> of the project look it was drawn in, or null when none applied.</summary>
+    public string? Look { get; init; }
+
     /// <summary>What looks wrong with this sheet, in words. Empty is the expected result.</summary>
     /// <remarks>
     /// Today: a cell that is nearly all opaque, because its ground was not keyed out. <see cref="Success"/>
@@ -613,6 +631,7 @@ public sealed record CutoutAsset : RequisitionResult, IDataUriSource
         json["backgroundColor"] = BackgroundColor;
         json["keyColor"] = KeyColor;
         json["references"] = References.ToArray();
+        json["look"] = Look;
         json["warnings"] = Warnings.ToArray();
         json["cells"] = Cells.Select(c => c.ToJSON()).ToArray();
         if (GuideAgreement is { } agreement) json["guideAgreement"] = agreement;
@@ -651,8 +670,9 @@ public sealed record CutoutOptions
     /// <summary>Longest edge of each delivered cell. Cells are trimmed to their own extent, so they differ.</summary>
     public int Size { get; init; } = 512;
 
-    /// <summary>How it should be drawn. The default is what a storyboard wants.</summary>
-    public string Style { get; init; } = "loose graphite storyboard sketch, clean line, no rendering";
+    /// <summary>How it should be drawn. Unset, the project's look, or a loose graphite storyboard sketch when there is none.</summary>
+    /// <remarks>Refused alongside a look, which already says how it is drawn; pass <see cref="Look"/> <c>false</c> to draw one outside it.</remarks>
+    public string? Style { get; init; }
 
     /// <summary>Background to key out as <c>#RRGGBB</c>. Left unset it is measured from the corners.</summary>
     /// <remarks>
@@ -731,6 +751,9 @@ public sealed record CutoutOptions
     public object? Reference { get; init; }
 
     public string? Model { get; init; }
+
+    /// <summary>Draw it in the project's look (<c>Assets.look</c>), when one is set. <c>false</c> draws this one outside it.</summary>
+    public bool Look { get; init; } = true;
 }
 
 /// <summary>Options for <c>Assets.redraw(guide, ...)</c>: a character drawn in the pose of a clay guide.</summary>

@@ -78,6 +78,33 @@ public class CutoutReferenceInteropTests : TestsRuntime, IDisposable
         Assert.Equal("green|blue|false|InvalidRequest", Logged(result));
     }
 
+    /// <summary>
+    /// <c>Assets.look</c> as a script writes it: set, read back with no argument, applied to a cutout and a backdrop with
+    /// nothing passed, opted out of with <c>look: false</c>, refusing a style beside it, and cleared.
+    /// </summary>
+    /// <remarks>An unbound <c>look: false</c> would draw in the look and report success, so its <c>look</c> is asserted null.</remarks>
+    [Fact]
+    public async Task TestALookBindsFromAScript()
+    {
+        UseFakeGenerator();
+
+        var result = await Run("""
+            const look = await Assets.look('ink and flat colour, bold line');
+            const held = await Assets.look();
+            const cut = await Assets.cutout('a keeper');
+            const plate = await Assets.backdrop('a harbour at dawn');
+            const outside = await Assets.cutout('a keeper', { look: false });
+            const styled = await Assets.cutout('a keeper', { style: 'pencil' });
+            const cleared = Assets.clearLook();
+            const after = await Assets.cutout('a lighthouse');
+            log([look.success, held.style, cut.look === look.id, plate.look === look.id, outside.look, styled.failureName,
+                 cleared, after.look, look.width].join('|'));
+            """);
+
+        Assert.True(result.Success, result.Error);
+        Assert.Equal("true|ink and flat colour, bold line|true|true||InvalidRequest|true||512", Logged(result));
+    }
+
     /// <summary>A canvas is refused by name, before anything is generated.</summary>
     [Fact]
     public async Task TestACanvasIsRefusedAsAReference()

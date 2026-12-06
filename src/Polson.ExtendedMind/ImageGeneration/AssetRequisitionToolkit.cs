@@ -44,8 +44,9 @@ public partial class AssetRequisitionToolkit : Runtime
     #region Constructors
     /// <param name="speech">The text-to-speech transport for <see cref="Speak"/>; null leaves speech unconfigured.</param>
     /// <param name="speechCache">Where spoken lines are kept; a cache under the app data folder when null.</param>
+    /// <param name="lookFile">Where the project's <see cref="Look"/> is kept; null holds it for this process only.</param>
     public AssetRequisitionToolkit(IImageGenerator? generator, IRequisitionCache cache, AssetBudget budget, string requester = "unknown",
-        SpeechGeneration.ISpeechGenerator? speech = null, SpeechGeneration.ISpeechCache? speechCache = null)
+        SpeechGeneration.ISpeechGenerator? speech = null, SpeechGeneration.ISpeechCache? speechCache = null, string? lookFile = null)
     {
         ArgumentNullException.ThrowIfNull(cache);
         ArgumentNullException.ThrowIfNull(budget);
@@ -55,6 +56,7 @@ public partial class AssetRequisitionToolkit : Runtime
         this.requester = requester;
         this.speech = speech;
         this.speechCache = speechCache;
+        this.lookFile = lookFile;
         Budget = budget;
     }
     #endregion
@@ -202,9 +204,7 @@ public partial class AssetRequisitionToolkit : Runtime
     public async Task<BackdropPlate> Backdrop(string descriptor, BackdropOptions? options = null)
     {
         var opts = options ?? new BackdropOptions();
-        var prompt = BackdropPrompt(descriptor, opts);
         var model = opts.Model ?? generator?.Model ?? ImageGenerator.DefaultModel;
-        var conditioning = opts.ConditionOn is null ? null : new[] { opts.ConditionOn };
 
         // The one image sent to a model that the studio did not generate, so it is held to being
         // what it claims: a silhouette, which carries no likeness. See PlateAnalysis.BlockingProblem.
@@ -229,7 +229,14 @@ public partial class AssetRequisitionToolkit : Runtime
             }
         }
 
-        var generated = await Acquire(prompt, model, AspectFor(opts.Width, opts.Height), conditioning, "backdrop", descriptor);
+        // The project's look: its words in the prompt, and its sheet shown after the blocking, if there is one.
+        var held = await LookFor(opts.Look);
+        List<byte[]> shown = [];
+        if (opts.ConditionOn is not null) shown.Add(opts.ConditionOn);
+        if (held?.Sheet is { } lookBytes) shown.Add(lookBytes);
+        var prompt = BackdropPrompt(descriptor, opts, held?.Style, held?.Sheet is not null);
+
+        var generated = await Acquire(prompt, model, AspectFor(opts.Width, opts.Height), shown.Count > 0 ? shown : null, "backdrop", descriptor);
         if (!generated.Success)
         {
             return new BackdropPlate
@@ -240,9 +247,9 @@ public partial class AssetRequisitionToolkit : Runtime
             };
         }
 
-        using var master = SKBitmap.Decode(generated.ImageBytes);
+        using var decoded = SKBitmap.Decode(generated.ImageBytes);
         using var blocking = opts.ConditionOn is null ? null : SKBitmap.Decode(opts.ConditionOn);
-        if (master is null)
+        if (decoded is null)
         {
             return new BackdropPlate
             {
@@ -252,7 +259,13 @@ public partial class AssetRequisitionToolkit : Runtime
             };
         }
 
-        var metrics = PlateAnalysis.MeasurePlate(master, opts.KeepQuiet, blocking);
+        // A plate drawn in a medium can come back mounted, a margin round the picture, and it is cropped off before anything
+        // is measured. Not on a plate drawn round a blocking, whose geometry the blocking's own coordinates still describe.
+        using var unmounted = held is not null && blocking is null ? PlateAnalysis.TrimBorder(decoded) : null;
+        var master = unmounted ?? decoded;
+
+        // Under a look the quiet band is a dark wash, not black, and is judged relative to the picture and for flatness.
+        var metrics = PlateAnalysis.MeasurePlate(master, opts.KeepQuiet, blocking, drawn: held is not null);
 
         // Verified rather than assumed. A plate that ignored the quiet region will put detail exactly
         // where the foreground is about to go, and that is cheaper to catch here than to draw over.
@@ -263,7 +276,11 @@ public partial class AssetRequisitionToolkit : Runtime
                 Success = false,
                 Failure = ImageGenerationFailure.ConstraintNotMet,
                 Error = $"Requested quiet region {opts.KeepQuiet} was not delivered "
-                      + $"(band luminance {string.Join(", ", metrics.BandLuminance.Select(b => b.ToString("F1")))}).",
+                      + $"(band luminance {string.Join(", ", metrics.BandLuminance.Select(b => b.ToString("F1")))}"
+                      + (held is null
+                          ? "; it must be near-black, under 8)."
+                          : $"; band detail {string.Join(", ", metrics.BandDetail.Select(b => b.ToString("F2")))}. Under a look it must be "
+                            + "under 64, at most 0.4 of the opposite third, and at most 0.15 detail)."),
                 Metrics = metrics,
             };
         }
@@ -297,6 +314,8 @@ public partial class AssetRequisitionToolkit : Runtime
             MimeType = PlateAnalysis.MimeFor(opts.Format),
             Metrics = metrics,
             Provenance = ProvenanceOf(generated, BlockingHashOf(opts.ConditionOn)),
+            Look = held?.Id,
+            Trimmed = unmounted is not null,
         };
     }
 
@@ -451,6 +470,25 @@ public partial class AssetRequisitionToolkit : Runtime
             };
         }
 
+        // **Under a look, how it is drawn is the look's.** A style of the call's own beside it is refused rather than
+        // merged: two descriptions of a medium compose into neither, and the point of the look is that no single call
+        // can quietly leave it. `look: false` is how one does, on purpose and on the record.
+        var held = await LookFor(opts.Look);
+        if (held is { } lookInForce && opts.Style is not null)
+        {
+            var reason =
+                $"this project has a look ('{lookInForce.Style}'), and a cutout's style is the look's. Leave style out, or "
+                + "pass look: false to draw this one outside the film's look.";
+
+            RequisitionScope.Record(new RequisitionRecord(
+                "cutout", descriptor, Success: false, Failure: nameof(ImageGenerationFailure.InvalidRequest),
+                Reason: reason, Model: null, FromCache: false, Refused: true));
+            RecordBudgetState();
+
+            return new CutoutAsset { Success = false, Failure = ImageGenerationFailure.InvalidRequest, Error = reason, Refusal = reason };
+        }
+        var style = opts.Style ?? held?.Style ?? DefaultCutoutStyle;
+
         // **The ground is not the caller's to set, and a style that sets one defeats the key.**
         // Found on the first live run: `style` carried "white background", the model obliged both
         // instructions and drew each figure on its own white card inside the magenta gutters. The
@@ -458,7 +496,7 @@ public partial class AssetRequisitionToolkit : Runtime
         // rectangles with drawings on them. Refused here rather than warned about, because it is
         // decidable before the network is touched and the result is otherwise indistinguishable
         // from a subject that happens to be pale.
-        if (NamedGround(opts.Style) is { } word)
+        if (NamedGround(style) is { } word)
         {
             var reason =
                 "cutout style names a " + word + ", and the ground belongs to the call: the subject "
@@ -525,8 +563,16 @@ public partial class AssetRequisitionToolkit : Runtime
             return new CutoutAsset { Success = false, Failure = ImageGenerationFailure.InvalidRequest, Error = reason, Refusal = reason };
         }
 
+        // The look's sheet goes last, after the character's, laid on this call's ground as a reference is.
+        var characters = references.Count;
+        if (held?.Sheet is { } lookBytes)
+        {
+            var hex = KeyGround(opts)!.Value.Hex;
+            references.Add(grounded.GetOrAdd($"{held.Value.Id}|{hex}", _ => OnGround(lookBytes, hex)));
+        }
+
         var variants = (opts.Variants ?? []).Where(v => !string.IsNullOrWhiteSpace(v)).Take(6).ToList();
-        var prompt = CutoutPrompt(descriptor, opts, variants, references.Count > 0);
+        var prompt = CutoutPrompt(descriptor, opts, variants, characters, style, held is not null, held?.Sheet is not null);
         var aspect = variants.Count > 2 ? "16:9" : variants.Count == 2 ? "4:3" : "1:1";
 
         var generated = await Acquire(prompt, opts.Model ?? generator?.Model ?? ImageGenerator.DefaultModel,
@@ -570,13 +616,15 @@ public partial class AssetRequisitionToolkit : Runtime
             .Select(c => $"cell '{c.Name}' is {c.Coverage:P0} opaque: its ground was not keyed out, most likely because "
                 + "the model drew that view on a panel of another colour. Look at it before using it, and regenerate "
                 + "that view rather than building on it.")
-            .ToList();
+            .Concat(held is { Sheet: null } ? [LookSheetMissing] : [])
+            .ToArray();
 
         var asset = new CutoutAsset
         {
             Success = true,
             Id = generated.Hash,
             References = referenceIds,
+            Look = held?.Id,
             Warnings = warnings,
             KeyColor = KeyGround(opts)!.Value.Name,
             Bytes = PlateAnalysis.Encode(keyed, "png", 100),
@@ -843,38 +891,53 @@ public partial class AssetRequisitionToolkit : Runtime
     /// is what the phrase means to a model trained on real ones. And <i>identical in every respect
     /// except</i> is the sentence the whole consistency argument rests on.
     /// </remarks>
-    static string CutoutPrompt(string descriptor, CutoutOptions opts, List<string> variants, bool referenced = false)
+    /// <param name="referenced">How many character sheets are attached, first.</param>
+    /// <param name="style">How it is drawn: the call's own, the look's, or the storyboard default.</param>
+    /// <param name="looked">Whether <paramref name="style"/> is the project's look. Without one, the prompt is exactly what it
+    /// was before looks, so a cached sheet is still found.</param>
+    /// <param name="lookSheet">Whether the look's style sheet is attached, after the character's.</param>
+    static string CutoutPrompt(string descriptor, CutoutOptions opts, List<string> variants, int referenced = 0,
+        string? style = null, bool looked = false, bool lookSheet = false)
     {
+        style ??= opts.Style ?? DefaultCutoutStyle;
         var (name, hex) = KeyGround(opts) ?? ("magenta", "#FF00FF");
-        var ground =
-            $"Flat, perfectly uniform pure {name} ({hex}) background filling everything around the "
-            + "subject. No cast shadow, no ground plane, no horizon, no vignette, no text, no labels, "
-            + "no numbers, no frame, no border, no panel divisions.";
+        var ground = GroundSentence(name, hex);
 
         // Said first, because it governs everything after it. It names what to KEEP rather than asking
         // for nothing to change: "nothing about its design changed" was read as the whole drawing, and a
         // live run came back a near-copy of its reference, framing included. "Maintain that face and that
         // costume" is the wording AI Cinematic Filmmaking ch. 8 gives for this model, and with it a
         // referenced pose came back genuinely new and still the same person.
-        var reference = referenced
-            ? "The attached image shows this character. Maintain that face and that costume exactly: the same "
-                + "features, hair, build, clothing and colours. The pose, expression, angle and framing come from "
-                + "this description, not from the attached image. "
-            : string.Empty;
+        var reference = referenced == 0 ? string.Empty
+            : !lookSheet
+                ? "The attached image shows this character. Maintain that face and that costume exactly: the same "
+                    + "features, hair, build, clothing and colours. The pose, expression, angle and framing come from "
+                    + "this description, not from the attached image. "
+                : $"{(referenced == 1 ? "The first attached image shows" : $"The first {referenced} attached images show")} "
+                    + "this character. Maintain that face and that costume exactly: the same features, hair, build, clothing "
+                    + "and colours. The pose, expression, angle and framing come from this description, not from the attached "
+                    + "images. ";
+        if (lookSheet) reference += LookSentence(last: referenced > 0);
 
         var framing = FramingSentence(opts.Framing);
+        var alone = looked ? AloneSentence : string.Empty;
 
+        // A look is a phrase, not a noun, so it is said as how the drawing is done rather than pluralised as what it is.
         if (variants.Count <= 1)
         {
-            return $"{reference}A single {opts.Style} of {descriptor}, the whole subject within the frame with a "
-                + $"clear margin on every side, centred, seen straight on. {framing}{ground}";
+            var single = looked ? $"A single drawing of {descriptor}, drawn as {style}," : $"A single {style} of {descriptor},";
+            return $"{reference}{single} the whole subject within the frame with a "
+                + $"clear margin on every side, centred, seen straight on. {framing}{alone}{ground}";
         }
 
         var listed = string.Join("; ", variants.Select((v, i) => $"{i + 1}. {v}"));
-        return $"{reference}A reference sheet of {variants.Count} {opts.Style}s of {descriptor}, arranged in ONE "
+        var sheet = looked
+            ? $"A reference sheet of {variants.Count} drawings of {descriptor}, each drawn as {style},"
+            : $"A reference sheet of {variants.Count} {style}s of {descriptor},";
+        return $"{reference}{sheet} arranged in ONE "
             + "horizontal row, evenly spaced, with a clear band of background between each and the "
             + "next so that none of them touch or overlap. It is the SAME subject in every one, "
-            + "identical in every respect except as listed, left to right: " + listed + ". " + framing + ground;
+            + "identical in every respect except as listed, left to right: " + listed + ". " + framing + alone + ground;
     }
 
     /// <summary>The framing as its own sentence: a preset expanded, a phrase of the caller's kept as written.</summary>
@@ -1128,19 +1191,29 @@ public partial class AssetRequisitionToolkit : Runtime
         + "no horizon, no sky, no shadows, no highlights, no vignette, no perspective. "
         + "Completely flat even lighting. Fill the whole frame with the material.";
 
-    static string BackdropPrompt(string descriptor, BackdropOptions opts)
+    /// <param name="look">The project look's words, or null. Without one the prompt is exactly what it was before looks.</param>
+    /// <param name="lookSheet">Whether the look's style sheet is attached, after the blocking when there is one.</param>
+    static string BackdropPrompt(string descriptor, BackdropOptions opts, string? look = null, bool lookSheet = false)
     {
         var sb = new StringBuilder();
 
         if (opts.ConditionOn is not null)
         {
-            sb.Append("The attached image is the BLOCKING of a scene already drawn in code. Black shapes are "
+            sb.Append(lookSheet ? "The first attached image" : "The attached image");
+            sb.Append(" is the BLOCKING of a scene already drawn in code. Black shapes are "
                     + "foreground silhouettes that will be drawn on top; grey is empty sky you must fill. "
                     + "Compose for THIS blocking: put the brightest, most detailed region where the blocking "
                     + "leaves the most open space, and keep it simple and dark where the silhouettes are tall.\n");
         }
 
-        sb.Append($"Generate a BACKGROUND PLATE: {descriptor}.\n");
+        // The sheet's ground is the keying colour it was drawn on; said, because a plate has no key to take it out again.
+        if (lookSheet)
+        {
+            sb.Append(LookSentence(last: opts.ConditionOn is not null))
+              .Append("Its flat background is a keying colour, never a colour of this picture.\n");
+        }
+
+        sb.Append(look is null ? $"Generate a BACKGROUND PLATE: {descriptor}.\n" : $"Generate a BACKGROUND PLATE: {descriptor}, drawn as {look}.\n");
 
         // The constraints, not the description, are what make this a plate rather than a picture.
         if (opts.NoForeground)
@@ -1162,6 +1235,12 @@ public partial class AssetRequisitionToolkit : Runtime
             QuietRegion.Center => "The CENTRE must stay dark and simple. ",
             _ => string.Empty,
         });
+
+        // A medium pulls toward a mounted picture, a margin of paper round it; asked plainly, most of it goes.
+        if (look is not null)
+        {
+            sb.Append("Fill the whole frame edge to edge: no border, no margin, no paper edge, no mount. ");
+        }
 
         sb.Append("Flat and even, no vignette.");
         return sb.ToString();

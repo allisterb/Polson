@@ -210,7 +210,7 @@ Drawing.drawRimLight(ctx, subjectBounds, angleTo(key), '#ffd9a0', 3);
 Drawing.projectCastShadow(key, groundY, subject);
 ```
 
-`plate.metrics` gives `keyLightX` / `keyLightY` — the brightest mass, in normalised `[0,1]` coordinates — plus `bandLuminance` for the top, middle and lower thirds, `quietRegionHonoured` and `hasBakedMask`. **Feed the key light into `drawRimLight` and `projectCastShadow`** so the subject is lit by the sky it is standing under. A foreground lit from the left against a plate lit from the right is the commonest way a composited scene reads as fake, and it is entirely avoidable here.
+`plate.metrics` gives `keyLightX` / `keyLightY` — the brightest mass, in normalised `[0,1]` coordinates — plus `bandLuminance` for the top, middle and lower thirds, `bandDetail` (how much of each third is marks rather than wash), `quietRegionHonoured` and `hasBakedMask`. **Feed the key light into `drawRimLight` and `projectCastShadow`** so the subject is lit by the sky it is standing under. A foreground lit from the left against a plate lit from the right is the commonest way a composited scene reads as fake, and it is entirely avoidable here.
 
 `keepQuiet: 'lowerThird' | 'upperThird' | 'leftHalf' | 'rightHalf' | 'center' | 'none'` asks for a region left visually calm so the subject has somewhere to sit; `metrics.quietRegionHonoured` says whether it was.
 
@@ -342,6 +342,33 @@ who the character is. What comes back is keyed and on the guide's own frame, so 
 Read `guideAgreement` and `warnings` as you read a cutout's coverage: the result renders well whether or not it
 followed the guide. A costumed character overlaps its clay guide by about half to two thirds; well under that, look.
 
+### One look for every picture — `Assets.look`
+
+> **Implemented by**: `Assets.look(style)`, `Assets.clearLook()`, `look.style`, `look.warnings`, `look.toDataUri`, `cutout.look`, `plate.look`, `plate.trimmed`, `metrics.bandDetail`.
+
+`variants` keeps one subject alike within a generation. **Nothing keeps different subjects alike** — the same style
+words gave a telescope, a reader and a locomotive three different illustration styles — and a film whose pictures
+do not belong together reads as a collage. So **set the look before the first cutout or backdrop**:
+`await Assets.look('watercolour and fine marker illustration, scissor-cut edges, a warm muted palette of teal, ochre and coral')`
+spends one generation on a style sheet (solids and the palette, drawn in those words) and shows it, with the words,
+to every later `cutout` and `backdrop`. Shown the sheet, the same three subjects came back in one palette and one
+hand, and a harbour backdrop matched them. Look at the sheet (`look` as the last line) before drawing anything in it.
+
+- **Write the medium, not the support.** How marks are made — the medium, the line, the edges, the palette. *On cream
+  dotted paper* is what the pictures sit on, and drawn in those words every cutout came back on its own paper card,
+  which a key cannot remove; the look refuses it. Lay the paper down yourself as a material or a fill.
+- **Your own words for the qualities**, never *in the style of* someone: refused, and the reason is the film's, not the
+  filter's.
+- **Leave `style` off under a look.** A cutout's `style` is the look's, and passing one too is refused; `look: false`
+  draws a deliberate exception, and its `cutout.look` is `null`. Read `cutout.look` / `plate.look` to show in
+  `direction.md` what was drawn in the look.
+- **Set it once.** It is the project's, across scripts and restarts, and free to repeat; a new one replaces it, says so
+  in `look.warnings`, and leaves what was made earlier as it was. `Assets.clearLook()` lifts it.
+- **`keepQuiet` still works under a look, judged as a wash.** Watercolour's black is charcoal: the harbour above came
+  back with a lower third of 46 under a sky of 138, flat and usable, and the near-black ceiling of 8 refused it after
+  it was paid for. Under a look the quiet third must be under 64, at most 0.4 of the opposite third, and at most 0.15
+  marks (`metrics.bandDetail`), which still refuses a busy dark band or a flat grey one.
+
 ---
 
 ## 8b. A Voice — `Assets.speak`
@@ -401,6 +428,8 @@ log('already requisitioned: ' + have.map(m => m.provenance.prompt).join(' | '));
 | A cutout's face is a dark blotch, and `coverage` looks fine | The key reached the skin tone: coverage is a whole-cell number and a face is ~2% of a figure | Read `cell.holes`; requisition again at `tolerance: 0.10` |
 | A `background` override removes nothing at all | It steers the **keyer**, not the model — the sheet was painted in a different colour | Leave it unset and measure; use `tolerance` |
 | A tiled surface shows faint banding | Check `material.tiling.repaired` | Log it; consider a fresh descriptor |
+| The film's cutouts and backdrops look like a collage | Each call is its own context, and the same words do not make the same hand | `Assets.look(style)` before the first one |
+| Every cutout comes back on a card of paper | The style or look named a support (*on … paper*) | Name the medium only; lay the paper down as a material |
 
 ---
 
@@ -414,6 +443,7 @@ log('already requisitioned: ' + have.map(m => m.provenance.prompt).join(' | '));
 | A background | `await Assets.backdrop(d, opts)` | `width`, `height`, `keepQuiet`, `noHorizon`, `conditionOn` |
 | A mask or height field | `await Assets.matte(d, opts)` | `size`, `invert` |
 | A face, a figure, a thing to composite | `await Assets.cutout(d, opts)` | `variants` (max 6), `size`, `style`, `background`, `tolerance`. Real alpha — see §8a |
+| One look for every picture | `await Assets.look(style)` | Before the first cutout or backdrop; `look: false` on a call opts out; `Assets.clearLook()` |
 | A voice for a line of dialogue | `await Assets.speak(text, opts)` | `voice`, `style` (delivery, never a person), `path`. Writes a WAV; see §8b |
 | Did the sheet divide properly? | `cutout.split` | `'gaps'` good, `'even'` means check for clipped shoulders |
 | Did the key eat the face? | `cell.holes` | Enclosed transparency. Near zero is clean; `cell.coverage` cannot see this |

@@ -192,9 +192,10 @@ internal partial class Program : Runtime
         var speech = string.IsNullOrWhiteSpace(apiKey) ? null : new SpeechGenerator(apiKey, speechModel);
         var speechCacheDir = Setting("Assets:SpeechCacheDir") ?? Path.Combine(projectDir, ".polson", "speech");
 
+        // The look is the project's, beside its other state, so it holds across scripts and a restarted server.
         JsDrawingEngine.Assets = new AssetRequisitionToolkit(
             generator, new RequisitionCache(cacheDir), new AssetBudget(budget), "agent",
-            speech, new SpeechCache(speechCacheDir));
+            speech, new SpeechCache(speechCacheDir), Path.Combine(projectDir, ".polson", "look.json"));
 
         if (generator is null)
         {

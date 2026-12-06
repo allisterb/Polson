@@ -102,6 +102,29 @@ public class PlateAnalysisTests : TestsRuntime
         Assert.False(PlateAnalysis.MeasurePlate(ignored, QuietRegion.LowerThird).QuietRegionHonoured);
     }
 
+    /// <summary>
+    /// A drawn plate's quiet band is a wash: judged against the opposite third and for flatness, not against black.
+    /// The figures follow the 2026-12-05 watercolour harbour, which was quiet at 46 under a sky of 138.
+    /// </summary>
+    [Fact]
+    public void MeasurePlate_JudgesADrawnPlatesQuietBandAgainstThePicture()
+    {
+        var sky = new SKColor(150, 140, 130);                                                  // luminance ~141
+        using var wash = Generate(300, 300, (x, y) => y > 200 ? new SKColor((byte)(44 + (x * 7 + y * 3) % 6), 46, 50) : sky);
+        using var busy = Generate(300, 300, (x, y) => y > 200 ? (x / 6 % 2 == 0 ? new SKColor(20, 20, 20) : new SKColor(90, 90, 90)) : sky);
+        using var grey = Generate(300, 300, (x, y) => y > 200 ? new SKColor(70, 70, 70) : sky);
+
+        Assert.False(PlateAnalysis.MeasurePlate(wash, QuietRegion.LowerThird).QuietRegionHonoured, "not black, so not quiet undrawn");
+        Assert.True(PlateAnalysis.MeasurePlate(wash, QuietRegion.LowerThird, drawn: true).QuietRegionHonoured);
+
+        var striped = PlateAnalysis.MeasurePlate(busy, QuietRegion.LowerThird, drawn: true);
+        Assert.InRange(striped.BandLuminance[2], 50, 60);                                     // dark enough on average…
+        Assert.True(striped.BandDetail[2] > 0.4);                                              // …but it is marks
+        Assert.False(striped.QuietRegionHonoured);
+
+        Assert.False(PlateAnalysis.MeasurePlate(grey, QuietRegion.LowerThird, drawn: true).QuietRegionHonoured, "flat, but a quarter grey");
+    }
+
     [Fact]
     public void MeasurePlate_ReportsBandLuminanceTopToBottom()
     {

@@ -38,10 +38,11 @@ Requisitions **raw material** from a cloud image model: flat tiling textures, ba
 > **All three requisition calls are asynchronous — you must `await` them.** They return a `Promise`, so without `await` you get a `Promise` object on which `success`, `failureName`, `remedy` and every other documented property is `undefined`. That reads as a failure (`!undefined` is `true`) while the requisition still completes and **still spends budget** in the background. If a requisition appears to fail with `undefined: undefined`, you forgot the `await`. Top-level `await` is supported, and a script that awaits renders what its last line names, as any script does — `sheet;` alone on the last line, or `return sheet;`. A last line that names nothing (`log('done')`) renders the last surface the script created, and when it created several, `ExecuteScript` warns that this may be a scratch canvas rather than the one meant.
 
 - `Assets.material(descriptor: string, options?: object)` → `Promise<MaterialAsset>` — A flat, seamlessly tiling swatch. Safest and most reusable: independent of geometry, so it survives any amount of redrawing. `options`: `{ size?: number (32–1024, default 512), tileable?: boolean (default true), format?: 'webp'|'png'|'jpeg', quality?: number, model?: string }`.
-- `Assets.backdrop(descriptor: string, options?: object)` → `Promise<BackdropPlate>` — A background plate composited beneath the scene. `options`: `{ width?: number, height?: number, keepQuiet?: 'lowerThird'|'upperThird'|'leftHalf'|'rightHalf'|'center'|'none', noHorizon?: boolean, noForeground?: boolean, conditionOn?: byte[], format?: string, quality?: number, model?: string }`.
+- `Assets.look(style?: string)` → `Promise<LookAsset>` — **How every picture the project requisitions is drawn**: one style sheet, generated once, shown with its words to every later `cutout` and `backdrop`. With no argument, the look in force. `Assets.clearLook()` → `boolean` lifts it. See *One look for the whole project* below.
+- `Assets.backdrop(descriptor: string, options?: object)` → `Promise<BackdropPlate>` — A background plate composited beneath the scene. `options`: `{ width?: number, height?: number, keepQuiet?: 'lowerThird'|'upperThird'|'leftHalf'|'rightHalf'|'center'|'none', noHorizon?: boolean, noForeground?: boolean, conditionOn?: byte[], format?: string, quality?: number, model?: string, look?: boolean (default true) }`.
   - **`conditionOn` must be a blocking**: PNG bytes of the scene's foreground as flat black silhouettes on one flat grey ground, e.g. `#000000` on `#808080`. Anything with shading, colour or a range of greys is **refused before the network is touched**, because an image sent here reaches the model as something to build around — the one route by which a photograph or a likeness could arrive without the checks `Photo` applies. A silhouette carries no likeness, which is why it is allowed. Antialiased edges are fine.
 - `Assets.matte(descriptor: string, options?: object)` → `Promise<MatteAsset>` — A greyscale mask, height field, or displacement source for use as a shader input — **and, with `hardEdge`, a stencil.** `options`: `{ size?: number, invert?: boolean, hardEdge?: boolean, threshold?: number, model?: string }`.
-- `Assets.cutout(descriptor: string, options?: object)` → `Promise<CutoutAsset>` — Pictorial elements with a **real alpha channel**, cut from a flat keyed ground — and, with `variants`, several views of one subject from **one generation**. `options`: `{ variants?: string[] (max 6), size?: number (default 512), style?: string, background?: string, tolerance?: number (default 0.18), reference?: CutoutAsset | CutoutCell | string | Array (max 3), framing?: 'head' | 'full' | string, keyColor?: 'green' | 'magenta' | 'blue', model?: string }`.
+- `Assets.cutout(descriptor: string, options?: object)` → `Promise<CutoutAsset>` — Pictorial elements with a **real alpha channel**, cut from a flat keyed ground — and, with `variants`, several views of one subject from **one generation**. `options`: `{ variants?: string[] (max 6), size?: number (default 512), style?: string, background?: string, tolerance?: number (default 0.18), reference?: CutoutAsset | CutoutCell | string | Array (max 3), framing?: 'head' | 'full' | string, keyColor?: 'green' | 'magenta' | 'blue', model?: string, look?: boolean (default true) }`. Under a look, `style` is the look's: passing one too is refused, and `look: false` draws this one outside it.
 - `Assets.redraw(guide: canvas | bitmap, options: object)` → `Promise<CutoutAsset>` — **A character drawn in the pose of a clay guide**: the guide sets the pose, camera, framing and place in the frame; the reference sheet sets how the character looks. `options`: `{ reference (required): CutoutAsset | CutoutCell | string | Array (max 3), describe?: string, style?: string, tolerance?: number (default 0.10), model?: string }`. See *Redrawing a character in a pose* below.
 
 > [!TIP]
@@ -115,6 +116,45 @@ Requisitions **raw material** from a cloud image model: flat tiling textures, ba
 > for (const cell of cutout.cells) log(`${cell.name}: ${cell.width}x${cell.height}`);
 > Session.cast = cutout.cells.map(c => ({ name: c.name, uri: c.toDataUri() }));
 > ```
+
+### One look for the whole project — `Assets.look`
+
+> [!IMPORTANT]
+> **Set the look once, before the first cutout or backdrop, and every picture after it is drawn alike.** `variants` keeps one
+> subject consistent inside one generation; nothing kept *different* subjects alike, and the same style words alone do not.
+> Measured 2026-12-05: a telescope, a reader and a locomotive asked for in identical words came back in three illustration
+> styles. `Assets.look(style)` spends one generation on a **style sheet** (plain solids and a row of palette swatches, drawn
+> in your words, on a keyed ground) and from then on shows it, with the words, to every `cutout` and `backdrop`: the same
+> three came back in one palette and one hand, and a backdrop matched them.
+>
+> ```javascript
+> const look = await Assets.look('watercolour and fine marker illustration, scissor-cut edges, a warm muted palette of teal, ochre and coral');
+> if (!look.success) { error(look.remedy); exit(look.failureName); }
+> look;                                                    // the sheet, to look at before anything is drawn in it
+> // later scripts: nothing to pass — the look is the project's
+> const scope = await Assets.cutout('an old brass telescope on a tripod');     // scope.look === look.id
+> const sky = await Assets.backdrop('a quiet harbour at dawn', { keepQuiet: 'lowerThird' });
+> ```
+>
+> - **Name the medium, never the support.** `'on cream dotted paper'` (and `background`, `backdrop`) is **refused**: a first
+>   probe drawn in those words came back with every cutout on a card of paper, which does not key out. Lay the paper down
+>   yourself, as a material or a fill, and let the look say how things on it are drawn. `cut-paper edges` is a medium and is fine.
+> - **Describe the qualities in your own words.** `'in the style of …'`, `'inspired by …'` with a name is refused: the
+>   film's look is its own.
+> - **The look is the project's**, kept in `.polson/look.json`: it holds across scripts and a restarted server, and the same
+>   words again are the same sheet, from the cache. A new look replaces the old and says so in `warnings`; what was made
+>   under the old one keeps it, so requisition again anything that should change.
+> - **Under a look, a cutout's `style` is the look's.** Passing `style` as well is refused rather than merged; `look: false`
+>   draws one picture outside the look on purpose, and its `look` is then `null`. A character's `reference` still works:
+>   its sheet comes first and keeps the face and costume, the style sheet comes last and says only how it is drawn.
+> - **A backdrop under a look is asked to fill its frame**, and a mount that comes back anyway (a margin of one flat colour
+>   on all four sides) is cropped off before it is measured; `plate.trimmed` says so. Not on a plate drawn round a
+>   `conditionOn` blocking, whose coordinates must still match the blocking.
+> - **`keepQuiet` under a look is a dark wash, not black.** A drawn medium's darkest tone is charcoal, so the quiet third
+>   passes when it is under 64, at most 0.4 of the opposite third, and flat: at most 0.15 of it marks
+>   (`metrics.bandDetail`). Without a look it must still be near-black, under 8.
+> - **Not applied** to `material` (a flat sample of a substance), `matte` (one channel), `redraw` (its reference sheet was
+>   drawn in the look already) or `Photo` (never generated).
 
 ### Adding to a subject later — `reference`
 
@@ -293,6 +333,7 @@ Session.kitCrouch = kit.toDataUri();      // the guide's own frame, figure where
 - `cutout.split` → `string` — `'single'`, `'gaps'`, or `'even'`. See above.
 - `cutout.backgroundColor` → `string` — The colour actually keyed out, as `#RRGGBB`.
 - `cutout.references` → `string[]` — The ids of the sheets passed as `reference`. Empty when none was.
+- `cutout.look` → `string?` — The `id` of the project look it was drawn in, or `null` when none applied.
 - `cutout.warnings` → `string[]` — What looks wrong with the sheet, in words. **Empty is the expected result.** Today it names a cell whose ground was not keyed out — opaque, and one flat colour in every corner, usually a view the model drew on a panel of its own. `success` stays true, because the other cells may be fine; do not build on the named cell.
 - `cutout.keyColor` → `string` — The ground the model was asked to draw: `'green'`, `'magenta'` or `'blue'`. `backgroundColor` is what actually came back.
 - `cutout.id` · `cutout.provenance` — `id` is what a later call passes as `reference`.
@@ -372,9 +413,19 @@ Requisition is a metered network call and can fail. Nothing throws — check `su
 - `plate.metrics` → `PlateMetrics` — measured from the returned image, not assumed:
   - `metrics.keyLightX` / `metrics.keyLightY` → `number` — brightest mass in normalised [0,1] coordinates. **Feed this to `Drawing.drawRimLight` and `Drawing.projectCastShadow` so the foreground matches the plate's light.**
   - `metrics.bandLuminance` → `number[]` — mean luminance of the top, middle and lower thirds.
+  - `metrics.bandDetail` → `number[]` — share of each third that is marks rather than wash (further than 32 from its median luminance).
   - `metrics.quietRegionHonoured` → `boolean`, `metrics.hasBakedMask` → `boolean`
 - `plate.boundTo` → `string?` — Set when the plate was conditioned on a blocking. A non-null value means the plate is welded to that silhouette and must be re-requisitioned if the foreground changes.
 - `plate.isReusable` → `boolean`
+- `plate.look` → `string?` — The `id` of the project look it was drawn in, or `null` when none applied.
+- `plate.trimmed` → `boolean` — True when a mount round the plate was cropped off.
+
+## `LookAsset`
+
+- `look.success` · `look.failureName` · `look.remedy` · `look.retryable` · `look.error` · `look.id` · `look.provenance`
+- `look.style` → `string` — The words, as set.
+- `look.bytes` → `byte[]`, `look.width` / `look.height` → `number`, `look.toDataUri()` → `string` — The style sheet at 512, as WebP, to look at.
+- `look.warnings` → `string[]` — Empty is the expected result. Names the look a new one replaced, or that the sheet has left the asset cache, when requisitions get the words without the picture and agree less: call `Assets.look` with the same words to draw it again.
 
 ## `MatteAsset`
 
