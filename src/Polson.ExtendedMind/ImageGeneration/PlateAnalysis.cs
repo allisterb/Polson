@@ -1050,6 +1050,170 @@ public static class PlateAnalysis
         (byte)(a.Alpha + (b.Alpha - a.Alpha) * t));
     #endregion
 
+    #region Look Sheet
+    /// <summary>
+    /// The palette a look's style sheet shows: its row of round swatches, each read as one colour, darkest first and split
+    /// into neutrals and accents by chroma.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The row is found, not assumed: the ground is keyed by its lean toward magenta (the model never draws the
+    /// <c>#FF00FF</c> it is asked for), the marks left are taken apart into blobs, and the swatches are the largest set of
+    /// round blobs of one size on one line. The sphere above them is round too, but alone on its line at its size.
+    /// </para>
+    /// <para>
+    /// <b>A swatch painted as a wash is kept, and said.</b> The 2026-12-05 watercolour sheet drew two of its five swatches
+    /// as washes from one palette colour into another, their halves 0.050 and 0.074 apart in Oklab; a flat swatch measured
+    /// at most 0.015, but a single mottled watercolour one 0.041. That is too close to drop on, and dropping loses a colour
+    /// the look has, where keeping a wash's middle adds one it can make. Nothing is invented to make up five: a palette
+    /// shorter than the row is a repeat, said as one.
+    /// </para>
+    /// </remarks>
+    public static SwatchReading MeasureSwatches(SKBitmap sheet)
+    {
+        using var small = sheet.Width > SwatchScale ? Resize(sheet, SwatchScale, Math.Max(1, (int)Math.Round(sheet.Height * (double)SwatchScale / sheet.Width))) : null;
+        var source = small ?? sheet;
+        var ground = SampleBackground(source);
+        using var keyed = DifferenceKey(source, ground, "magenta");
+        if (keyed is null)
+            return SwatchReading.None($"The sheet's ground, {Hex(ground)}, does not lean toward magenta enough to find the swatches on.");
+
+        int w = keyed.Width, h = keyed.Height;
+        var ink = new bool[w * h];
+        for (var y = 0; y < h; y++)
+            for (var x = 0; x < w; x++)
+                ink[y * w + x] = keyed.GetPixel(x, y).Alpha >= 128;
+
+        var discs = Blobs(ink, w, h).Where(b => b.Area >= SwatchMinArea * w * h && b.Round).ToList();
+        var row = discs
+            .Select(d => discs.Where(o => Math.Abs(o.Cy - d.Cy) < d.Diameter / 2 && o.Diameter / d.Diameter is > 0.7 and < 1.43).ToList())
+            .OrderByDescending(g => g.Count).ThenByDescending(g => g[0].Cy)
+            .FirstOrDefault() ?? [];
+        if (row.Count < 3)
+            return SwatchReading.None($"The sheet shows no row of round swatches to read ({row.Count} found together), so the look has no measured palette.");
+
+        List<string> warnings = row.Count == 5 ? [] : [$"The sheet's swatch row has {row.Count} swatches, not the five asked for; all were read."];
+        var colours = new List<SKColor>();
+        foreach (var (disc, i) in row.OrderBy(d => d.Cx).Select((d, i) => (d, i + 1)))
+        {
+            var (colour, spread) = DiscColour(source, ink, disc);
+            if (double.IsInfinity(spread)) continue;
+            if (spread > SwatchBlend)
+                warnings.Add($"Swatch {i} is painted as a wash between colours, so {Hex(colour)} is its middle rather than one the sheet chose.");
+            if (colours.Any(o => Oklab(o, colour) < SwatchSame))
+            {
+                warnings.Add($"Swatch {i} repeats a colour already in the palette.");
+                continue;
+            }
+            colours.Add(colour);
+        }
+        return Palette(colours, [.. warnings]);
+    }
+
+    /// <summary>A palette ordered darkest first and split into neutrals and accents by Oklch chroma.</summary>
+    public static SwatchReading Palette(IEnumerable<SKColor> colours, string[] warnings)
+    {
+        var ordered = colours.Select(c => (Colour: c, Lch: Polson.ExtendedMind.Taste.TasteColour.Oklch(c.Red, c.Green, c.Blue)))
+            .OrderBy(c => c.Lch.L).ToArray();
+        string[] Where(Func<double, bool> chroma) => [.. ordered.Where(c => chroma(c.Lch.C)).Select(c => Hex(c.Colour))];
+        return new SwatchReading(
+            Where(_ => true),
+            Where(c => c < Polson.ExtendedMind.Taste.TasteColour.NeutralChroma),
+            Where(c => c >= Polson.ExtendedMind.Taste.TasteColour.NeutralChroma),
+            warnings);
+    }
+
+    /// <summary>Lowercase <c>#rrggbb</c>, as <c>Stage.borders</c>' <c>offPalette</c> reads it.</summary>
+    static string Hex(SKColor c) => $"#{c.Red:x2}{c.Green:x2}{c.Blue:x2}";
+
+    /// <summary>
+    /// A disc's median colour over its inner 85%, clear of an outline, and how far its two halves differ, split across
+    /// whichever of four directions parts them most: a wash runs any way, and the 2026-12-05 sheet's ran corner to corner.
+    /// </summary>
+    static (SKColor Colour, double Spread) DiscColour(SKBitmap source, bool[] ink, Blob disc)
+    {
+        var r = disc.Diameter / 2 * 0.85;
+        (double X, double Y)[] axes = [(1, 0), (0, 1), (1, 1), (1, -1)];
+        List<SKColor> all = [];
+        var halves = axes.Select(_ => (Below: new List<SKColor>(), Above: new List<SKColor>())).ToArray();
+        for (var y = (int)(disc.Cy - r); y <= (int)(disc.Cy + r); y++)
+            for (var x = (int)(disc.Cx - r); x <= (int)(disc.Cx + r); x++)
+            {
+                if (x < 0 || y < 0 || x >= source.Width || y >= source.Height || !ink[y * source.Width + x]) continue;
+                double dx = x - disc.Cx, dy = y - disc.Cy;
+                if (dx * dx + dy * dy > r * r) continue;
+                var c = source.GetPixel(x, y);
+                all.Add(c);
+                for (var a = 0; a < axes.Length; a++)
+                    (dx * axes[a].X + dy * axes[a].Y < 0 ? halves[a].Below : halves[a].Above).Add(c);
+            }
+        if (all.Count == 0 || halves.Any(h => h.Below.Count == 0 || h.Above.Count == 0)) return (SKColors.Transparent, double.PositiveInfinity);
+        return (MedianColour(all), halves.Max(h => Oklab(MedianColour(h.Below), MedianColour(h.Above))));
+
+        static SKColor MedianColour(List<SKColor> cs)
+        {
+            static byte Median(IEnumerable<byte> v) => v.Order().ElementAt(v.Count() / 2);
+            return new SKColor(Median(cs.Select(c => c.Red)), Median(cs.Select(c => c.Green)), Median(cs.Select(c => c.Blue)));
+        }
+    }
+
+    /// <summary>Distance between two colours in Oklab.</summary>
+    static double Oklab(SKColor a, SKColor b)
+    {
+        static (double L, double A, double B) Lab(SKColor c)
+        {
+            var (L, C, H) = Polson.ExtendedMind.Taste.TasteColour.Oklch(c.Red, c.Green, c.Blue);
+            return (L, C * Math.Cos(H * Math.PI / 180), C * Math.Sin(H * Math.PI / 180));
+        }
+        var (p, q) = (Lab(a), Lab(b));
+        return Math.Sqrt((p.L - q.L) * (p.L - q.L) + (p.A - q.A) * (p.A - q.A) + (p.B - q.B) * (p.B - q.B));
+    }
+
+    /// <summary>The 4-connected blobs of a mask, with their bounds and area.</summary>
+    static List<Blob> Blobs(bool[] mask, int w, int h)
+    {
+        var seen = new bool[mask.Length];
+        var blobs = new List<Blob>();
+        var stack = new Stack<int>();
+        for (var start = 0; start < mask.Length; start++)
+        {
+            if (!mask[start] || seen[start]) continue;
+            int minX = w, minY = h, maxX = -1, maxY = -1, area = 0;
+            seen[start] = true;
+            stack.Push(start);
+            while (stack.Count > 0)
+            {
+                var at = stack.Pop();
+                int x = at % w, y = at / w;
+                area++;
+                (minX, minY, maxX, maxY) = (Math.Min(minX, x), Math.Min(minY, y), Math.Max(maxX, x), Math.Max(maxY, y));
+                foreach (var (dx, dy) in Neighbours)
+                {
+                    int nx = x + dx, ny = y + dy;
+                    if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                    var n = ny * w + nx;
+                    if (mask[n] && !seen[n]) { seen[n] = true; stack.Push(n); }
+                }
+            }
+            blobs.Add(new Blob(minX, minY, maxX, maxY, area));
+        }
+        return blobs;
+    }
+
+    /// <summary>A connected run of marks, by its bounds.</summary>
+    readonly record struct Blob(int MinX, int MinY, int MaxX, int MaxY, int Area)
+    {
+        public int Width => MaxX - MinX + 1;
+        public int Height => MaxY - MinY + 1;
+        public double Cx => (MinX + MaxX) / 2d;
+        public double Cy => (MinY + MaxY) / 2d;
+        public double Diameter => (Width + Height) / 2d;
+
+        /// <summary>About as wide as tall and filling about π/4 of its bounds, as a disc does.</summary>
+        public bool Round => (double)Width / Height is > 0.8 and < 1.25 && (double)Area / (Width * Height) is > 0.68 and < 0.88;
+    }
+    #endregion
+
     #region Fields
     /// <summary>Overlap at or above which a plate's dark region is judged to be an inpaint mask.</summary>
     public const double BakedMaskIoU = 0.85;
@@ -1065,6 +1229,15 @@ public static class PlateAnalysis
     const double DrawnQuietBusy = 0.15;
     const double BusyStep = 32;
 
+    // A look sheet is read at 512 across, where a swatch is about 48 px and the smallest mark that counts about 11.
+    const int SwatchScale = 512;
+    const double SwatchMinArea = 0.0005;
+
+    // In Oklab. A swatch whose halves differ by more than SwatchBlend is a wash between colours (2026-12-05: washes 0.050
+    // and 0.074, one mottled flat colour 0.041); two closer than SwatchSame are one colour drawn twice.
+    const double SwatchBlend = 0.045;
+    const double SwatchSame = 0.03;
+
     /// <summary>Columns/rows this close to the seam are excluded from the neighbour baseline.</summary>
     const int SeamGuard = 3;
 
@@ -1072,4 +1245,15 @@ public static class PlateAnalysis
 
     static readonly (int Dx, int Dy)[] Neighbours = [(1, 0), (-1, 0), (0, 1), (0, -1)];
     #endregion
+}
+
+/// <summary>What a look sheet's swatch row measured: lowercase <c>#rrggbb</c>, darkest first.</summary>
+/// <param name="Palette">Every colour read, neutrals and accents together.</param>
+/// <param name="Neutrals">Those under <see cref="Polson.ExtendedMind.Taste.TasteColour.NeutralChroma"/>: for structure.</param>
+/// <param name="Accents">The rest: kept for what a frame is about.</param>
+/// <param name="Warnings">What the reading left out, or why there is none. Empty is the expected result.</param>
+public sealed record SwatchReading(string[] Palette, string[] Neutrals, string[] Accents, string[] Warnings)
+{
+    /// <summary>No palette, and why.</summary>
+    public static SwatchReading None(string why) => new([], [], [], [why]);
 }

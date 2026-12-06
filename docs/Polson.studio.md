@@ -153,6 +153,10 @@ Requisitions **raw material** from a cloud image model: flat tiling textures, ba
 > - **`keepQuiet` under a look is a dark wash, not black.** A drawn medium's darkest tone is charcoal, so the quiet third
 >   passes when it is under 64, at most 0.4 of the opposite third, and flat: at most 0.15 of it marks
 >   (`metrics.bandDetail`). Without a look it must still be near-black, under 8.
+> - **Draw your own fills in the sheet's colours.** `look.palette` is its swatch row measured, darkest first; use
+>   `look.neutrals` for structure and give each of `look.accents` one meaning, lighting one thing at a time. A look may
+>   have no neutrals (the 12-05 watercolour measured five accents): structure is then your paper and ink. `Stage.borders`'
+>   `` `offPalette …` `` clause holds a frame to it (`polson://manual/16` §8a).
 > - **Not applied** to `material` (a flat sample of a substance), `matte` (one channel), `redraw` (its reference sheet was
 >   drawn in the look already) or `Photo` (never generated).
 
@@ -425,7 +429,10 @@ Requisition is a metered network call and can fail. Nothing throws — check `su
 - `look.success` · `look.failureName` · `look.remedy` · `look.retryable` · `look.error` · `look.id` · `look.provenance`
 - `look.style` → `string` — The words, as set.
 - `look.bytes` → `byte[]`, `look.width` / `look.height` → `number`, `look.toDataUri()` → `string` — The style sheet at 512, as WebP, to look at.
-- `look.warnings` → `string[]` — Empty is the expected result. Names the look a new one replaced, or that the sheet has left the asset cache, when requisitions get the words without the picture and agree less: call `Assets.look` with the same words to draw it again.
+- `look.palette` → `string[]` — The sheet's swatch row, measured, as lowercase `#rrggbb`, darkest first. Kept with the look, so it outlasts the sheet in the cache. Empty when the sheet showed no row of round swatches.
+- `look.neutrals` → `string[]` — Those of `palette` under 0.04 Oklch chroma: for structure. May be empty.
+- `look.accents` → `string[]` — The rest of `palette`: one meaning each.
+- `look.warnings` → `string[]` — Empty is the expected result. Names the look a new one replaced, or that the sheet has left the asset cache, when requisitions get the words without the picture and agree less: call `Assets.look` with the same words to draw it again. Also a swatch painted as a wash (its colour is the wash's middle), a repeated swatch, or a row that could not be read.
 
 ## `MatteAsset`
 

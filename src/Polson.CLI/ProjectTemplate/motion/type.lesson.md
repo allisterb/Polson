@@ -422,8 +422,10 @@ E. Mayer's (*Multimedia Learning*); the book is not in `reference/`, so they are
 - **A picture that regroups moves its own parts**: a word's parts in a row becoming its tree, a list sorting into
   groups, a term travelling to the part it names. Lay out each state as data (`Layout.tree` for a hierarchy,
   `Layout.grid` or `Layout.columns` for rows) and move between them with `Motion.match`: each part glides to its new
-  place and what is new arrives once they have settled. Never key the cards one by one, and never cut to a new
-  diagram where the old one could have become it: the move is the explanation.
+  place and what is new arrives once they have settled. Pass `leave: 'first'` when a part moves into a place another
+  is leaving, `arc: true` when parts trade places, and a state's `leaveTo` when where a part goes is the point (Manual
+  25 §5f). Never key the cards one by one, and never cut to a new diagram where the old one could have become it: the
+  move is the explanation.
 - **Figures arrive whole** — never a counter ticking up, never a character cascade on a number; **cuts and wipes, not
   dissolves**; no motion blur on text; one slow camera move a scene at most, **never while something is being read**.
 - **Two texts never touch, and every text is title-safe**, checked at each scene's key moment before encoding.

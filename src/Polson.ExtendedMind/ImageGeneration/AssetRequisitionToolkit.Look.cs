@@ -26,6 +26,9 @@ public partial class AssetRequisitionToolkit
     (string Id, string Style)? look;
     byte[]? lookSheet;
     bool lookRead;
+
+    /// <summary>The sheet's measured swatches, kept with the look so they outlast the sheet in the cache; null until measured.</summary>
+    string[]? lookPalette;
     #endregion
 
     #region Methods
@@ -85,13 +88,18 @@ public partial class AssetRequisitionToolkit
         if (!generated.Success)
             return new LookAsset { Success = false, Failure = generated.Failure, Error = generated.Error, Style = style };
 
+        string[] palette;
         using (var decoded = SKBitmap.Decode(generated.ImageBytes))
+        {
             if (decoded is null)
                 return new LookAsset { Success = false, Failure = ImageGenerationFailure.NoImageReturned, Error = "The style sheet decoded to nothing.", Style = style };
+            palette = PlateAnalysis.MeasureSwatches(decoded).Palette;
+        }
 
         var previous = await HeldLook();
         look = (generated.Hash, style);
         lookSheet = generated.ImageBytes;
+        lookPalette = palette;
         SaveLook();
 
         string[] warnings = previous is { } was && was.Id != generated.Hash
@@ -104,7 +112,7 @@ public partial class AssetRequisitionToolkit
     public bool ClearLook()
     {
         var had = HeldLookSync() is not null;
-        (look, lookSheet, lookRead) = (null, null, true);
+        (look, lookSheet, lookPalette, lookRead) = (null, null, null, true);
         if (lookFile is not null && File.Exists(lookFile)) File.Delete(lookFile);
         return had;
     }
@@ -117,6 +125,16 @@ public partial class AssetRequisitionToolkit
     {
         if (HeldLookSync() is not { } held) return null;
         lookSheet ??= (await cache.Get(held.Id))?.ImageBytes is { Length: > 0 } bytes ? bytes : null;
+        if (lookPalette is null && lookSheet is not null)
+        {
+            // A look saved before its palette was measured: read it now, once, while the sheet is still in the cache.
+            using var decoded = SKBitmap.Decode(lookSheet);
+            if (decoded is not null)
+            {
+                lookPalette = PlateAnalysis.MeasureSwatches(decoded).Palette;
+                SaveLook();
+            }
+        }
         return (held.Id, held.Style, lookSheet);
     }
 
@@ -130,7 +148,12 @@ public partial class AssetRequisitionToolkit
                 && JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(lookFile)) is { } saved
                 && saved.TryGetValue("id", out var id) && saved.TryGetValue("style", out var style)
                 && !string.IsNullOrWhiteSpace(id) && !string.IsNullOrWhiteSpace(style))
+            {
                 look = (id, style);
+                lookPalette = saved.TryGetValue("palette", out var palette)
+                    ? palette.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    : null;
+            }
         }
         catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -145,13 +168,20 @@ public partial class AssetRequisitionToolkit
         lookRead = true;
         if (lookFile is null || look is not { } held) return;
         Directory.CreateDirectory(Path.GetDirectoryName(lookFile)!);
-        File.WriteAllText(lookFile, JsonSerializer.Serialize(new Dictionary<string, string> { ["id"] = held.Id, ["style"] = held.Style }));
+        var saved = new Dictionary<string, string> { ["id"] = held.Id, ["style"] = held.Style };
+        if (lookPalette is not null) saved["palette"] = string.Join(",", lookPalette);
+        File.WriteAllText(lookFile, JsonSerializer.Serialize(saved));
     }
 
     LookAsset Described(string id, string style, byte[]? sheet, Provenance? provenance, string[] warnings)
     {
         using var decoded = sheet is null ? null : SKBitmap.Decode(sheet);
         using var shown = decoded is null ? null : PlateAnalysis.Resize(decoded, 512);
+
+        // Measured again while the sheet is here, for what the measurement has to say; the saved colours when it is not.
+        var palette = decoded is not null
+            ? PlateAnalysis.MeasureSwatches(decoded)
+            : PlateAnalysis.Palette((lookPalette ?? []).Select(h => SKColor.TryParse(h, out var c) ? c : (SKColor?)null).OfType<SKColor>(), []);
         return new LookAsset
         {
             Success = true,
@@ -160,8 +190,11 @@ public partial class AssetRequisitionToolkit
             Bytes = shown is null ? [] : PlateAnalysis.Encode(shown, "webp", 85),
             Width = shown?.Width ?? 0,
             Height = shown?.Height ?? 0,
+            Palette = palette.Palette,
+            Neutrals = palette.Neutrals,
+            Accents = palette.Accents,
             Provenance = provenance,
-            Warnings = sheet is null ? warnings.Append(LookSheetMissing).ToArray() : warnings,
+            Warnings = [.. warnings, .. palette.Warnings, .. sheet is null ? [LookSheetMissing] : Array.Empty<string>()],
         };
     }
 
@@ -222,6 +255,15 @@ public sealed record LookAsset : RequisitionResult, IDataUriSource
 
     public int Height { get; init; }
 
+    /// <summary>The sheet's swatches as lowercase <c>#rrggbb</c>, darkest first. Empty when none could be read.</summary>
+    public string[] Palette { get; init; } = [];
+
+    /// <summary>The palette's neutrals (Oklch chroma under 0.04): for structure, ground and line.</summary>
+    public string[] Neutrals { get; init; } = [];
+
+    /// <summary>The palette's colours: each kept for one meaning, and one lit thing at a time.</summary>
+    public string[] Accents { get; init; } = [];
+
     /// <summary>What to know about this look, in words. Empty is the expected result.</summary>
     public IReadOnlyList<string> Warnings { get; init; } = [];
 
@@ -235,6 +277,9 @@ public sealed record LookAsset : RequisitionResult, IDataUriSource
         json["byteLength"] = Bytes.Length;
         json["width"] = Width;
         json["height"] = Height;
+        json["palette"] = Palette;
+        json["neutrals"] = Neutrals;
+        json["accents"] = Accents;
         json["warnings"] = Warnings.ToArray();
         return json;
     }

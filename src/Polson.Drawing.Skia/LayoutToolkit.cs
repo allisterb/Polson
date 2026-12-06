@@ -25,7 +25,7 @@ using SkiaSharp;
 /// canvas, an SVG paper, or a set of comic panels.
 /// </para>
 /// </remarks>
-public class LayoutToolkit
+public partial class LayoutToolkit
 {
     #region Methods
     /// <summary>Builds a rectangle. Accepts the same shape every method here returns.</summary>

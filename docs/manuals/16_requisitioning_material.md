@@ -1,6 +1,6 @@
 # Studio Manual 16: Requisitioning Material
 
-> **Credits & Theoretical Foundation**: No external source — unlike the other manuals, this one documents a Polson subsystem rather than distilling a book. The division it enforces — **the model supplies substance, the toolkit supplies form** — is the studio's own, and follows from the Extended Mind position in the project brief: offload to the environment what you cannot synthesise, and keep what you must control. Signatures at `polson://sdk/core/Assets`; returned models at `polson://sdk/schema/Assets`.
+> **Credits & Theoretical Foundation**: No external source for the subsystem — unlike the other manuals, this one documents a Polson subsystem rather than distilling a book. The one borrowed rule is §8a's colour discipline (neutrals for structure, an accent for one meaning, one lit thing at a time), which follows *Visualize* (Aaryan, 2026, MIT), `references/craft.md` "Colour and tone", restated here in our own words. The division it enforces — **the model supplies substance, the toolkit supplies form** — is the studio's own, and follows from the Extended Mind position in the project brief: offload to the environment what you cannot synthesise, and keep what you must control. Signatures at `polson://sdk/core/Assets`; returned models at `polson://sdk/schema/Assets`.
 > **Purpose**: How to requisition raw material from the cloud image model — what it will and will not produce, how to vet a descriptor before spending, how to read a result that reports its own failure, and how to turn a swatch into a drawn surface.
 
 ---
@@ -344,7 +344,7 @@ followed the guide. A costumed character overlaps its clay guide by about half t
 
 ### One look for every picture — `Assets.look`
 
-> **Implemented by**: `Assets.look(style)`, `Assets.clearLook()`, `look.style`, `look.warnings`, `look.toDataUri`, `cutout.look`, `plate.look`, `plate.trimmed`, `metrics.bandDetail`.
+> **Implemented by**: `Assets.look(style)`, `Assets.clearLook()`, `look.style`, `look.palette`, `look.neutrals`, `look.accents`, `look.warnings`, `look.toDataUri`, `cutout.look`, `plate.look`, `plate.trimmed`, `metrics.bandDetail`.
 
 `variants` keeps one subject alike within a generation. **Nothing keeps different subjects alike** — the same style
 words gave a telescope, a reader and a locomotive three different illustration styles — and a film whose pictures
@@ -368,6 +368,14 @@ hand, and a harbour backdrop matched them. Look at the sheet (`look` as the last
   back with a lower third of 46 under a sky of 138, flat and usable, and the near-black ceiling of 8 refused it after
   it was paid for. Under a look the quiet third must be under 64, at most 0.4 of the opposite third, and at most 0.15
   marks (`metrics.bandDetail`), which still refuses a busy dark band or a flat grey one.
+- **Draw what you draw in code from the sheet's colours.** The look locks how generated pictures are made; nothing
+  locks your fills, lines and labels but you, and a diagram in other colours sits beside the cutouts as a stranger.
+  `look.palette` is the sheet's swatch row, measured, darkest first, as `#rrggbb`. It is split by chroma into
+  `look.neutrals`, for structure (ground, panels, rules, body text), and `look.accents`, each kept for **one meaning**
+  that stays the same through the film, with **one thing lit at a time**: accents everywhere make nothing stand out.
+  A watercolour look may have no neutrals at all (the 12-05 sheet measured five accents); then structure is the paper
+  you lay down and the ink. Hold a frame to the palette with `Stage.borders`' `offPalette` clause, ground included.
+  A swatch painted as a wash, or a row the model did not draw, is said in `look.warnings` rather than guessed at.
 
 ---
 

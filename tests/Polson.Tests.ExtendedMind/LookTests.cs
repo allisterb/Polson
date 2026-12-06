@@ -24,7 +24,7 @@ public class LookTests : TestsRuntime
     public async Task TestALookIsDrawnOnceAndShownWithItsWordsToEveryCutoutAndBackdrop()
     {
         var budget = new AssetBudget(5);
-        var generator = new Fake(Sheet());
+        var generator = new Fake(StyleSheet());
         var toolkit = Toolkit(generator, budget, out _);
 
         var look = await toolkit.Look("watercolour and fine marker, a warm muted palette of teal, ochre and coral");
@@ -35,7 +35,9 @@ public class LookTests : TestsRuntime
         Assert.Equal(512, look.Width);
         Assert.NotEmpty(look.Bytes);
         Assert.Empty(look.Warnings);
+        Assert.Equal(5, look.Palette.Length);
 
+        generator.Next = Sheet();
         var cutout = await toolkit.Cutout("an old brass telescope on a tripod");
         Assert.True(cutout.Success, cutout.Error);
         Assert.Single(generator.Shown[1]);                                 // the sheet, laid on the cutout's ground
@@ -225,6 +227,59 @@ public class LookTests : TestsRuntime
     }
     #endregion
 
+    #region Palette Tests
+    /// <summary>
+    /// The swatch row is read off the sheet, darkest first and split by chroma; the sphere above it is round too, but
+    /// alone on its line, and the ground is the model's magenta, not the one asked for.
+    /// </summary>
+    [Fact]
+    public void TestTheSwatchRowIsTheLooksPalette()
+    {
+        using var sheet = SKBitmap.Decode(StyleSheet());
+        var reading = PlateAnalysis.MeasureSwatches(sheet);
+
+        Assert.Empty(reading.Warnings);
+        Assert.Equal(["#2d3036", "#2563eb", "#0d9488", "#e05a1e", "#f7f6f2"], reading.Palette);
+        Assert.Equal(["#2d3036", "#f7f6f2"], reading.Neutrals);
+        Assert.Equal(["#2563eb", "#0d9488", "#e05a1e"], reading.Accents);
+    }
+
+    /// <summary>A swatch painted as a wash is kept and said; a repeat is dropped and said; no row is no palette, said.</summary>
+    [Fact]
+    public void TestWhatTheSwatchRowCannotSayIsSaid()
+    {
+        using var washed = SKBitmap.Decode(StyleSheet(wash: true));
+        var reading = PlateAnalysis.MeasureSwatches(washed);
+        Assert.Equal(5, reading.Palette.Length);
+        Assert.Contains(reading.Warnings, w => w.StartsWith("Swatch 5 is painted as a wash"));
+
+        using var repeated = SKBitmap.Decode(StyleSheet(repeat: true));
+        reading = PlateAnalysis.MeasureSwatches(repeated);
+        Assert.Equal(4, reading.Palette.Length);
+        Assert.Contains(reading.Warnings, w => w.StartsWith("Swatch 5 repeats"));
+
+        using var none = SKBitmap.Decode(Sheet());
+        reading = PlateAnalysis.MeasureSwatches(none);
+        Assert.Empty(reading.Palette);
+        Assert.Contains("no row of round swatches", Assert.Single(reading.Warnings));
+    }
+
+    /// <summary>The palette is kept with the look, so it is still there when the sheet has left the cache.</summary>
+    [Fact]
+    public async Task TestThePaletteOutlivesTheSheet()
+    {
+        var generator = new Fake(StyleSheet());
+        var look = await Toolkit(generator, new AssetBudget(5), out _, lookFile: out var lookFile).Look("ink and flat colour, bold line");
+        Assert.Contains("\"palette\":\"#2d3036,", File.ReadAllText(lookFile));
+
+        var emptied = new AssetRequisitionToolkit(generator, new RequisitionCache(ImageGeneratorTests.TempCacheDir()), new AssetBudget(5), "Builder", lookFile: lookFile);
+        var read = await emptied.Look();
+        Assert.Empty(read.Bytes);
+        Assert.Equal(look.Palette, read.Palette);
+        Assert.Equal(look.Neutrals, read.Neutrals);
+    }
+    #endregion
+
     #region Helpers
     static AssetRequisitionToolkit Toolkit(Fake generator, AssetBudget budget, out string cacheDir) =>
         Toolkit(generator, budget, out cacheDir, lookFile: out _);
@@ -246,6 +301,36 @@ public class LookTests : TestsRuntime
             using var paint = new SKPaint { Color = new SKColor(40, 90, 160) };
             canvas.DrawRect(SKRect.Create(40, 30, 80, 140), paint);
             canvas.DrawRect(SKRect.Create(260, 30, 80, 140), paint);
+        }
+        return Encode(bitmap);
+    }
+
+    /// <summary>
+    /// A style sheet as the model draws one: a sphere, a cube and a cylinder on its not-quite magenta, and below them a row
+    /// of five swatches. With <paramref name="wash"/> the last swatch runs from cobalt into gold; with
+    /// <paramref name="repeat"/> it is the first colour again.
+    /// </summary>
+    static byte[] StyleSheet(bool wash = false, bool repeat = false)
+    {
+        using var bitmap = new SKBitmap(1024, 1024);
+        using (var canvas = new SKCanvas(bitmap))
+        {
+            canvas.Clear(new SKColor(0xD3, 0x40, 0x90));
+            using var solid = new SKPaint { Color = new SKColor(0x0d, 0x94, 0x88), IsAntialias = true };
+            canvas.DrawCircle(200, 450, 120, solid);
+            canvas.DrawRect(SKRect.Create(400, 340, 220, 220), solid);
+            canvas.DrawRect(SKRect.Create(720, 330, 180, 240), solid);
+
+            string[] swatches = ["#2d3036", "#e05a1e", "#f7f6f2", "#2563eb", repeat ? "#2d3036" : "#0d9488"];
+            for (var i = 0; i < swatches.Length; i++)
+            {
+                var centre = new SKPoint(260 + i * 128, 720);
+                using var paint = new SKPaint { Color = SKColor.Parse(swatches[i]), IsAntialias = true };
+                if (wash && i == swatches.Length - 1)
+                    paint.Shader = SKShader.CreateLinearGradient(new SKPoint(centre.X - 48, centre.Y - 48), new SKPoint(centre.X + 48, centre.Y + 48),
+                        [SKColor.Parse("#2563eb"), SKColor.Parse("#d69624")], SKShaderTileMode.Clamp);
+                canvas.DrawCircle(centre, 48, paint);
+            }
         }
         return Encode(bitmap);
     }

@@ -3,6 +3,7 @@ namespace Polson.Tests.Animation;
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using Polson.Animation;
 using Xunit;
 
@@ -93,6 +94,107 @@ public class MotionMatchTests : TestsRuntime
         var refused = Assert.Throws<ArgumentException>(() => new MotionToolkit().Match(states, new Hashtable { ["duration"] = 0.6d }));
         Assert.Contains("have finished, at 0.6 s", refused.Message);
         Assert.Throws<ArgumentException>(() => new MotionToolkit().Match(states, new Hashtable { ["durration"] = 0.2d }));
+    }
+
+    /// <summary>
+    /// <c>leave: 'first'</c>: what leaves is gone before anything moves, and what arrives comes after the moves, so no place
+    /// holds two cards at once. Written from C# with anonymous objects, as a .NET caller would.
+    /// </summary>
+    [Fact]
+    public void TestLeavingFirstClearsThePlaceBeforeTheMoves()
+    {
+        var m = new MotionToolkit().Match(new object[]
+        {
+            new { time = 0, enter = "cut", place = new { a = new[] { 0, 0 }, b = new[] { 100, 0 }, c = new[] { 200, 0 } } },
+            new { time = 1, place = new { a = new[] { 0, 0 }, c = new[] { 100, 0 }, d = new[] { 200, 0 } } },
+        }, new { duration = 0.5, leave = "first" });
+
+        Assert.InRange(Amount(m, "b", 1.25), 0.01, 0.99);                            // b leaves first
+        Assert.Equal((200d, 0d), Point(m, "c", "offset", 1.25));                     // while c waits
+        Assert.Equal(0d, Amount(m, "b", 1.5), 6);
+        Assert.InRange(Point(m, "c", "offset", 1.75).X, 100.1, 199.9);               // then c slides into b's place
+        Assert.Equal(0d, Amount(m, "d", 1.99), 6);                                   // and d arrives after
+        Assert.Equal(1d, Amount(m, "d", 2.5), 6);
+    }
+
+    /// <summary>
+    /// <c>arc</c>: two cards trading places lift to the left of their travel, so one passes over and one under, a quarter of
+    /// the distance each way at the middle of the move, and land where a glide would. The lift is keyed by time, so it
+    /// peaks at the move's middle in time, not in distance: a clamped glide is not symmetric (37.5 of 100 at half time).
+    /// </summary>
+    [Fact]
+    public void TestASwapArcsOnOppositeSides()
+    {
+        var states = new object[]
+        {
+            new { time = 0, enter = "cut", place = new { a = new[] { 0, 0 }, b = new[] { 100, 0 } } },
+            new { time = 1, place = new { a = new[] { 100, 0 }, b = new[] { 0, 0 } } },
+        };
+        var arced = new MotionToolkit().Match(states, new { duration = 1, arc = true });
+        var glided = new MotionToolkit().Match(states, new { duration = 1 });
+
+        Assert.Equal(-25d, Point(arced, "a", "offset", 1.5).Y);                      // rightward: over, at the move's middle
+        Assert.Equal(25d, Point(arced, "b", "offset", 1.5).Y);                       // leftward: under
+        Assert.Equal(Point(glided, "a", "offset", 1.5).X, Point(arced, "a", "offset", 1.5).X);   // the lift is across the travel only
+
+        // Where they cross, the glide alone puts them on one spot; the arc keeps them apart by the two lifts.
+        var crossing = 1 + Array.Find([.. Enumerable.Range(1, 99)], i => Point(glided, "a", "offset", 1 + i / 100d).X >= Point(glided, "b", "offset", 1 + i / 100d).X) / 100d;
+        Assert.Equal(0d, Point(glided, "a", "offset", crossing).Y - Point(glided, "b", "offset", crossing).Y);
+        Assert.True(Point(arced, "b", "offset", crossing).Y - Point(arced, "a", "offset", crossing).Y > 40);
+        Assert.Equal((100d, 0d), Point(arced, "a", "offset", 2.5));
+        Assert.Equal((0d, 0d), Point(arced, "a", "offset", 0.5));
+        Assert.IsType<MotionAdd>(Node(arced, "a", "offset"));                        // a glide plus a keyed lift, for .sif
+        Assert.IsType<MotionAnimated>(Node(glided, "a", "offset"));                  // and nothing added without one
+    }
+
+    /// <summary>An arced card still exports: its offset is Synfig's <c>add</c> of the glide and the lift.</summary>
+    [Fact]
+    public void TestAnArcedMoveExportsToSynfig()
+    {
+        var motion = new MotionToolkit();
+        var m = motion.Match(new object[]
+        {
+            new { time = 0, enter = "cut", place = new { a = new[] { 100, 100 } } },
+            new { time = 1, place = new { a = new[] { 300, 100 } } },
+        }, new { arc = true });
+        var comp = motion.Composition(new { width = 400, height = 200, fps = 24, duration = 2 });
+        var card = comp.Group(new { origin = new[] { 0, 0 }, offset = Node(m, "a", "offset"), amount = Node(m, "a", "amount") });
+        card.Rectangle(new { point1 = new[] { -20, -20 }, point2 = new[] { 20, 20 }, color = "#000000" });
+
+        var sif = comp.ToSif();
+        Assert.Contains("<add type=\"vector\"", sif);
+        Assert.NotNull(comp.Render(1.3));
+    }
+
+    /// <summary><c>leaveTo</c>: a departure glides to where it is sent as it fades, instead of fading where it stood.</summary>
+    [Fact]
+    public void TestALeaverGoesWhereItIsSent()
+    {
+        var m = new MotionToolkit().Match(new object[]
+        {
+            new { time = 0, enter = "cut", place = new { a = new[] { 0, 0 }, b = new[] { 100, 0 } } },
+            new { time = 1, place = new { a = new[] { 0, 0 } }, leaveTo = new { b = new[] { 400, 0 } } },
+        }, new { duration = 1 });
+
+        Assert.InRange(Point(m, "b", "offset", 1.5).X, 100.1, 399.9);
+        Assert.InRange(Amount(m, "b", 1.5), 0.01, 0.99);
+        Assert.Equal((400d, 0d), Point(m, "b", "offset", 2.5));
+        Assert.Equal(0d, Amount(m, "b", 2.5), 6);
+    }
+
+    /// <summary>What cannot be meant is refused: a leaveTo for a card that stays, an arc past the move's length, a leave that is neither.</summary>
+    [Fact]
+    public void TestTheNewOptionsRefuseWhatCannotBeMeant()
+    {
+        var staying = new object[]
+        {
+            new { time = 0, place = new { a = new[] { 0, 0 } } },
+            new { time = 1, place = new { a = new[] { 10, 0 } }, leaveTo = new { a = new[] { 400, 0 } } },
+        };
+        Assert.Contains("is in its place", Assert.Throws<ArgumentException>(() => new MotionToolkit().Match(staying)).Message);
+        var one = new object[] { new { time = 0, place = new { a = new[] { 0, 0 } } } };
+        Assert.Contains("0 to 1", Assert.Throws<ArgumentException>(() => new MotionToolkit().Match(one, new { arc = 2 })).Message);
+        Assert.Contains("'with' or 'first'", Assert.Throws<ArgumentException>(() => new MotionToolkit().Match(one, new { leave = "last" })).Message);
     }
     #endregion
 

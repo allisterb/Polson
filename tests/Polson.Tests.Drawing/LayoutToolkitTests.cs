@@ -1,7 +1,10 @@
 namespace Polson.Tests.Drawing;
 
 using System;
+using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
+using Polson.Drawing.Skia;
 using Polson.MCPServer;
 using Xunit;
 
@@ -399,6 +402,98 @@ public class LayoutToolkitTests : TestsRuntime
             100, 100, null, "png", 100);
         Assert.False(result.Success);
         Assert.Contains("'b' is used twice", result.Error);
+    }
+    #endregion
+
+    #region Routes
+    /// <summary>Two boxes level with each other join with one straight line, facing side to facing side.</summary>
+    [Fact]
+    public void TestLevelBoxesJoinStraight()
+    {
+        var route = new LayoutToolkit().Route(new { x = 0, y = 100, width = 100, height = 60 }, new { x = 300, y = 100, width = 100, height = 60 });
+
+        Assert.Equal([(100f, 130f), (300f, 130f)], Points(route));
+        Assert.Equal(("right", "left", true), ((string)route["fromSide"], (string)route["toSide"], (bool)route["clear"]));
+        Assert.Equal(200f, (float)route["length"]);
+        Assert.Equal("M 100 130 L 300 130", route["path"]);
+    }
+
+    /// <summary>Boxes out of line join with a two-bend route that turns halfway, its corners rounded in the path.</summary>
+    [Fact]
+    public void TestBoxesOutOfLineJoinWithTwoBends()
+    {
+        var route = new LayoutToolkit().Route(new { x = 0, y = 0, width = 100, height = 60 }, new { x = 300, y = 200, width = 100, height = 60 });
+
+        Assert.Equal([(100f, 30f), (200f, 30f), (200f, 230f), (300f, 230f)], Points(route));
+        Assert.Contains(" Q 200 30 ", (string)route["path"]);
+        Assert.Equal([200f, 130f], (float[])route["midpoint"]);
+    }
+
+    /// <summary>
+    /// A box in the way is gone round, clear of it by the padding, and the same boxes give the same route; the ends' own
+    /// boxes passed among the obstacles, as a tree's nodes would be, are not in their own way.
+    /// </summary>
+    [Fact]
+    public void TestABoxInTheWayIsGoneRound()
+    {
+        var (from, to) = (new { x = 0, y = 100, width = 60, height = 60 }, new { x = 400, y = 100, width = 60, height = 60 });
+        var wall = new { x = 180, y = 60, width = 100, height = 140 };
+        var options = new { obstacles = new object[] { from, wall, to } };
+        var route = new LayoutToolkit().Route(from, to, options);
+
+        Assert.True((bool)route["clear"]);
+        var points = Points(route);
+        Assert.True(points.Count > 2);
+        Assert.False(Crosses(points, 180 - 12, 60 - 12, 100 + 24, 140 + 24));
+        Assert.Equal(points, Points(new LayoutToolkit().Route(from, to, options)));
+    }
+
+    /// <summary>A box walled in on every side gets the plain route back, marked not clear, rather than a silent collision.</summary>
+    [Fact]
+    public void TestAnEnclosedBoxSaysItCouldNotBeReached()
+    {
+        var ring = new object[]
+        {
+            new { x = 260, y = 60, width = 200, height = 20 }, new { x = 260, y = 240, width = 200, height = 20 },
+            new { x = 260, y = 60, width = 20, height = 200 }, new { x = 440, y = 60, width = 20, height = 200 },
+        };
+        var route = new LayoutToolkit().Route(new { x = 0, y = 130, width = 60, height = 60 }, new { x = 330, y = 130, width = 60, height = 60 },
+            new { obstacles = ring, padding = 4 });
+
+        Assert.False((bool)route["clear"]);
+        Assert.NotEmpty(Points(route));
+    }
+
+    /// <summary>From a script, a tree's nodes go in as the obstacles as they are, and what cannot be meant is refused.</summary>
+    [Fact]
+    public void TestARouteRoundATreeFromAScript()
+    {
+        Assert.Equal("true left", Text("""
+            const t = Layout.tree(Layout.rect(0, 0, 400, 300), { name: 'root', children: ['a', 'b', 'c'] }, { size: [80, 40] });
+            const r = Layout.route(t.nodes['a'], [395, 20], { obstacles: t.nodes, toSide: 'left' });
+            `${r.clear} ${r.toSide}`;
+            """));
+        var bad = new JsDrawingEngine().Execute("Layout.route([0, 0], [10, 10], { sides: 'left' });", 100, 100, null, "png", 90);
+        Assert.Contains("has no option 'sides'", bad.Error);
+    }
+
+    private static List<(float X, float Y)> Points(Dictionary<string, object> route) =>
+        [.. ((object[])route["points"]).Cast<float[]>().Select(p => (p[0], p[1]))];
+
+    /// <summary>Whether any leg of the route passes through the rectangle's interior, sampled every pixel.</summary>
+    private static bool Crosses(List<(float X, float Y)> points, float x, float y, float w, float h)
+    {
+        for (var i = 0; i + 1 < points.Count; i++)
+        {
+            var (a, b) = (points[i], points[i + 1]);
+            var steps = (int)Math.Ceiling(Math.Max(Math.Abs(b.X - a.X), Math.Abs(b.Y - a.Y)));
+            for (var s = 0; s <= steps; s++)
+            {
+                var (px, py) = (a.X + (b.X - a.X) * s / Math.Max(1, steps), a.Y + (b.Y - a.Y) * s / Math.Max(1, steps));
+                if (px > x + 0.01 && px < x + w - 0.01 && py > y + 0.01 && py < y + h - 0.01) return true;
+            }
+        }
+        return false;
     }
     #endregion
 }

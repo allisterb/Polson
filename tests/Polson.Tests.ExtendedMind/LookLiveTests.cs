@@ -38,6 +38,9 @@ public class LookLiveTests(ITestOutputHelper output) : TestsRuntime
         var look = await toolkit.Look("watercolour and fine marker illustration, scissor-cut edges, a warm muted palette of teal, ochre and coral");
         Assert.True(look.Success, look.Error);
         File.WriteAllBytes(Path.Combine(dir, "0-look.webp"), look.Bytes);
+        output.WriteLine($"look palette {string.Join(" ", look.Palette)} (neutrals {look.Neutrals.Length}, accents {look.Accents.Length})"
+            + (look.Warnings.Count > 0 ? " | " + string.Join(" | ", look.Warnings) : ""));
+        Assert.NotEmpty(look.Palette);
 
         var scope = await toolkit.Cutout("an old brass telescope on a tripod");
         var reader = await toolkit.Cutout("a young woman reading a book, full figure",

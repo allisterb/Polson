@@ -387,7 +387,9 @@ full are at `polson://sdk/core/Assets`; how to word a request is Manual 16 (`pol
 - **Set the film's look before the first `cutout` or `backdrop`**: `await Assets.look('<the medium, line, edges and
   palette the board settled on>')`, once, and look at the sheet it returns. Every later cutout and backdrop is drawn in
   it with nothing passed; without it, each comes back in a hand of its own and the film reads as a collage (Manual 16
-  §8a). Name the medium, never the paper it sits on: lay the paper down yourself.
+  §8a). Name the medium, never the paper it sits on: lay the paper down yourself. Then draw your own fills, rules and
+  labels from `look.palette`: `look.neutrals` for structure, one meaning to each of `look.accents`, one thing lit at a
+  time, so the diagrams belong with the pictures.
 - **Say what you brought in**, in `direction.md`: each asset's `id`, its descriptor, and what it is for; and the look's
   words and `id`.
 

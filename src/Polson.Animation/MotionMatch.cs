@@ -25,27 +25,45 @@ internal static class MotionMatch
     /// <paramref name="states"/> is <c>[{ time, place: { name: where } }]</c>, in time order; <c>where</c> is a point
     /// (<c>[x, y]</c> or <c>{ x, y }</c>), a rectangle (its centre), or either with <c>scale</c> and <c>amount</c>
     /// (<c>{ x, y, scale: 1.2, amount: 0.4 }</c>); a state's own <c>enter</c> and <c>exit</c> override the options' for its
-    /// arrivals and departures. <paramref name="options"/>: <c>{ duration?, ease?, stagger?, enter?, exit?, arrive? }</c>.
+    /// arrivals and departures, and its <c>leaveTo: { name: where }</c> sends a departure somewhere instead of fading where
+    /// it stood. <paramref name="options"/>: <c>{ duration?, ease?, stagger?, enter?, exit?, arrive?, leave?, arc? }</c>.
     /// </summary>
+    /// <remarks>
+    /// <c>leave: 'first'</c>, <c>arc</c> and <c>leaveTo</c> follow three rules in <i>Visualize</i> (Aaryan, 2026, MIT),
+    /// <c>references/craft.md</c> "Motion", each written after the defect it names: departures before moves before
+    /// arrivals, or a slot briefly holds two things; a reorder hops over its neighbours rather than passing through them;
+    /// and a departure goes somewhere that says why it left. The lift is theirs too (<c>engine-c.ts</c>,
+    /// <c>computeLiftArcOffset</c>: <c>peak · sin(πu)</c>); here it is keyed, so it exports to <c>.sif</c>.
+    /// </remarks>
     public static Dictionary<string, object> Build(object? states, object? options)
     {
         var o = JsInterop.AsDict(options);
         foreach (var key in o?.Keys.Cast<object>().Select(k => k.ToString()!) ?? [])
-            if (key is not ("duration" or "ease" or "stagger" or "enter" or "exit" or "arrive"))
-                throw new ArgumentException($"Motion.match has no option '{key}'. Its options are duration, ease, stagger, enter, exit and arrive.");
+            if (key is not ("duration" or "ease" or "stagger" or "enter" or "exit" or "arrive" or "leave" or "arc"))
+                throw new ArgumentException($"Motion.match has no option '{key}'. Its options are duration, ease, stagger, enter, exit, arrive, leave and arc.");
         var duration = o?["duration"] is { } d ? Number(d, "Motion.match's duration") : 0.6;
         var stagger = o?["stagger"] is { } s ? Number(s, "Motion.match's stagger") : 0;
         var ease = o?["ease"] is { } e ? MotionNodeFactory.Ease(e, "Motion.match's ease") : MotionEase.Clamped;
         var enterAll = Way(o?["enter"], "enter") ?? "fade";
         var exitAll = Way(o?["exit"], "exit") ?? "fade";
         var arrive = o?["arrive"]?.ToString()?.Trim().ToLowerInvariant() ?? "after";
+        var leave = o?["leave"]?.ToString()?.Trim().ToLowerInvariant() ?? "with";
+        var arc = o?["arc"] switch
+        {
+            null or false => 0,
+            true => DefaultArc,
+            var a => Number(a, "Motion.match's arc"),
+        };
         if (duration <= 0) throw new ArgumentException($"Motion.match's duration is above 0 seconds, not {duration}.");
         if (stagger < 0) throw new ArgumentException($"Motion.match's stagger is 0 or more seconds, not {stagger}.");
         if (arrive is not ("after" or "with")) throw new ArgumentException($"Motion.match's arrive is 'after' or 'with', not '{arrive}'.");
+        if (leave is not ("with" or "first")) throw new ArgumentException($"Motion.match's leave is 'with' or 'first', not '{leave}'.");
+        if (arc is < 0 or > 1) throw new ArgumentException($"Motion.match's arc is a share of each move's length, 0 to 1 (or true for {DefaultArc}), not {arc}.");
 
-        // Each layout's schedule: when each element's move, arrival or departure starts. Those moving and those leaving start
-        // at the layout's time, each a stagger after the one before it in its own layout; those arriving start once the
-        // moves have ended ('after'), so a card never fades in over one still passing through its place, or with them.
+        // Each layout's schedule: when each element's move, arrival or departure starts. Those leaving start at the layout's
+        // time, each a stagger after the one before it in its own layout; those moving start with them, or once they have
+        // gone ('first'); those arriving start once the moves have ended ('after'), so a card never fades in over one still
+        // passing through its place, or with them.
         var layouts = ReadStates(states);
         var starts = new Dictionary<string, double>[layouts.Length];
         for (var k = 0; k < layouts.Length; k++)
@@ -55,9 +73,13 @@ internal static class MotionMatch
             var movers = named.Where(before.ContainsKey).ToArray();
             var leavers = before.Keys.Where(n => !layout.Place.ContainsKey(n)).OrderBy(n => layouts[k - 1].Order[n]).ToArray();
             var arrivers = named.Where(n => !before.ContainsKey(n)).ToArray();
-            var moved = movers.Length == 0 ? layout.Time : layout.Time + (movers.Length - 1) * stagger + duration;
-            var from = arrive == "after" ? moved : layout.Time;
-            starts[k] = movers.Select((n, i) => (n, layout.Time + i * stagger))
+            foreach (var name in layout.LeaveTo.Keys.Where(n => !leavers.Contains(n)))
+                throw new ArgumentException($"The Motion.match state at {Seconds(layout.Time)} sends '{name}' somewhere with leaveTo, but '{name}' "
+                    + (layout.Place.ContainsKey(name) ? "is in its place." : "is not in the state before it."));
+            var moveAt = leave == "first" && leavers.Length > 0 ? layout.Time + (leavers.Length - 1) * stagger + duration : layout.Time;
+            var moved = movers.Length == 0 ? moveAt : moveAt + (movers.Length - 1) * stagger + duration;
+            var from = arrive == "after" ? moved : moveAt;
+            starts[k] = movers.Select((n, i) => (n, moveAt + i * stagger))
                 .Concat(leavers.Select((n, i) => (n, layout.Time + i * stagger)))
                 .Concat(arrivers.Select((n, i) => (n, from + i * stagger)))
                 .ToDictionary(x => x.n, x => x.Item2, StringComparer.Ordinal);
@@ -72,7 +94,7 @@ internal static class MotionMatch
         var result = new Dictionary<string, object>(StringComparer.Ordinal);
         foreach (var name in names)
         {
-            var (offset, scale, amount) = (new List<Key>(), new List<Key>(), new List<Key>());
+            var (offset, scale, amount, lift) = (new List<Key>(), new List<Key>(), new List<Key>(), new List<Key>());
             Spot? was = null;
             for (var k = 0; k < layouts.Length; k++)
             {
@@ -86,6 +108,7 @@ internal static class MotionMatch
                     offset.Add(new(from, [was.X, was.Y], ease)); offset.Add(new(to, [now.X, now.Y], ease));
                     scale.Add(new(from, [was.Scale, was.Scale], ease)); scale.Add(new(to, [now.Scale, now.Scale], ease));
                     amount.Add(new(from, [was.Amount], ease)); amount.Add(new(to, [now.Amount], ease));
+                    Lift(lift, was, now, from, to, arc, ease);
                 }
                 else if (now is not null)
                 {
@@ -100,17 +123,26 @@ internal static class MotionMatch
                 }
                 else if (was is not null)
                 {
-                    // Leaving: it stays where it was and fades, shrinks or cuts away.
+                    // Leaving: it stays where it was, or goes where leaveTo sends it, and fades, shrinks or cuts away; sent
+                    // somewhere, it cuts on arriving, so the move is seen.
                     var exit = layout.Exit ?? exitAll;
+                    if (layout.LeaveTo.GetValueOrDefault(name) is { } there)
+                    {
+                        offset.Add(new(from, [was.X, was.Y], ease)); offset.Add(new(to, [there.X, there.Y], ease));
+                        Lift(lift, was, there, from, to, arc, ease);
+                    }
                     if (exit == "scale") { scale.Add(new(from, [was.Scale, was.Scale], ease)); scale.Add(new(to, [0, 0], ease)); }
-                    if (exit == "cut") Jump(amount, from, [0], ease);
+                    if (exit == "cut") Jump(amount, layout.LeaveTo.ContainsKey(name) ? to : from, [0], ease);
                     else { amount.Add(new(from, [was.Amount], ease)); amount.Add(new(to, [0], ease)); }
                 }
                 was = now;
             }
+            MotionNode glide = Node(MotionType.Vector, offset);
             result[name] = new Dictionary<string, object>
             {
-                ["offset"] = Node(MotionType.Vector, offset), ["scale"] = Node(MotionType.Vector, scale), ["amount"] = Node(MotionType.Real, amount),
+                ["offset"] = lift.Count == 0 ? glide
+                    : new MotionAdd(MotionType.Vector, glide, Node(MotionType.Vector, lift), new MotionConstant(MotionType.Real, [1])),
+                ["scale"] = Node(MotionType.Vector, scale), ["amount"] = Node(MotionType.Real, amount),
             };
         }
         return result;
@@ -120,8 +152,12 @@ internal static class MotionMatch
     #region Child types
     private sealed record Spot(double X, double Y, double Scale, double Amount);
 
-    /// <summary>A state: when it starts, where each element is and in what order, and how its arrivals and departures go.</summary>
-    private sealed record Layout(double Time, Dictionary<string, Spot> Place, Dictionary<string, int> Order, string? Enter, string? Exit);
+    /// <summary>
+    /// A state: when it starts, where each element is and in what order, how its arrivals and departures go, and where any
+    /// departures are sent.
+    /// </summary>
+    private sealed record Layout(double Time, Dictionary<string, Spot> Place, Dictionary<string, int> Order, string? Enter, string? Exit,
+        Dictionary<string, Spot> LeaveTo);
 
     /// <summary>A key: its time, value, and the eases on its two sides.</summary>
     private sealed record Key(double Time, double[] Value, MotionEase Before, MotionEase After)
@@ -133,9 +169,25 @@ internal static class MotionMatch
     #region Fields
     /// <summary>A cut's length: the key after a jump, a millisecond on, so the value changes within one frame.</summary>
     private const double Instant = 0.001;
+
+    /// <summary><c>arc: true</c>'s lift, as a share of the move's length: two neighbours swapping pass half a pitch apart.</summary>
+    private const double DefaultArc = 0.25;
     #endregion
 
     #region Private methods
+    /// <summary>
+    /// A move's lift, keyed to rise from nothing to <paramref name="arc"/> of its length at its middle and back, to the left
+    /// of its travel (up for a move rightward on screen), so two elements trading places pass on opposite sides.
+    /// </summary>
+    private static void Lift(List<Key> lift, Spot was, Spot now, double from, double to, double arc, MotionEase ease)
+    {
+        var (dx, dy) = (now.X - was.X, now.Y - was.Y);
+        if (arc <= 0 || dx * dx + dy * dy < 1e-9) return;
+        lift.Add(new(from, [0, 0], ease));
+        lift.Add(new((from + to) / 2, [dy * arc, -dx * arc], MotionEase.Clamped));
+        lift.Add(new(to, [0, 0], ease));
+    }
+
     /// <summary>
     /// A key that jumps to <paramref name="value"/> at <paramref name="time"/>: the value holds until then, as a segment with
     /// either side constant does, and goes on from it under <paramref name="after"/>.
@@ -163,19 +215,14 @@ internal static class MotionMatch
         {
             var d = JsInterop.AsDict(item) ?? throw new ArgumentException("Each of Motion.match's states is { time, place }.");
             foreach (var key in d.Keys.Cast<object>().Select(k => k.ToString()!))
-                if (key is not ("time" or "place" or "enter" or "exit"))
-                    throw new ArgumentException($"A Motion.match state has no '{key}': it is {{ time, place: {{ name: [x, y] }}, enter?, exit? }}.");
+                if (key is not ("time" or "place" or "enter" or "exit" or "leaveTo"))
+                    throw new ArgumentException($"A Motion.match state has no '{key}': it is {{ time, place: {{ name: [x, y] }}, enter?, exit?, leaveTo? }}.");
             var time = d["time"] is { } t ? Number(t, "a Motion.match state's time") : throw new ArgumentException("Each Motion.match state needs its time.");
             if (layouts.Count > 0 && time <= layouts[^1].Time)
                 throw new ArgumentException($"Motion.match's states are in time order; {time} s comes after {layouts[^1].Time} s.");
             // In the order the script wrote it, which sets the stagger: a JS object arrives as an ordered generic dictionary,
             // and JsInterop.AsDict's Hashtable would lose that order.
-            var entries = d["place"] switch
-            {
-                IDictionary<string, object?> ordered => ordered.Select(e => (e.Key, e.Value)).ToArray(),
-                IDictionary plain => plain.Cast<DictionaryEntry>().Select(e => (Key: e.Key.ToString()!, e.Value)).ToArray(),
-                _ => throw new ArgumentException($"The Motion.match state at {Seconds(time)} needs a place: {{ name: [x, y] }}."),
-            };
+            var entries = Entries(d["place"]) ?? throw new ArgumentException($"The Motion.match state at {Seconds(time)} needs a place: {{ name: [x, y] }}.");
             var spots = new Dictionary<string, Spot>(StringComparer.Ordinal);
             var order = new Dictionary<string, int>(StringComparer.Ordinal);
             foreach (var (name, value) in entries)
@@ -183,9 +230,19 @@ internal static class MotionMatch
                 order[name] = order.Count;
                 spots[name] = ReadSpot(value, $"'{name}' at {Seconds(time)}");
             }
-            layouts.Add(new Layout(time, spots, order, Way(d["enter"], "enter"), Way(d["exit"], "exit")));
+            var sent = d["leaveTo"] is null ? []
+                : Entries(d["leaveTo"]) ?? throw new ArgumentException($"The Motion.match state at {Seconds(time)} has a leaveTo of {{ name: where }}.");
+            var leaveTo = sent.ToDictionary(e => e.Key, e => ReadSpot(e.Value, $"where '{e.Key}' leaves to at {Seconds(time)}"), StringComparer.Ordinal);
+            layouts.Add(new Layout(time, spots, order, Way(d["enter"], "enter"), Way(d["exit"], "exit"), leaveTo));
         }
         return [.. layouts];
+
+        static (string Key, object? Value)[]? Entries(object? value) => value switch
+        {
+            IDictionary<string, object?> ordered => [.. ordered.Select(e => (e.Key, e.Value))],
+            IDictionary plain => [.. plain.Cast<DictionaryEntry>().Select(e => (Key: e.Key.ToString()!, e.Value))],
+            _ => null,
+        };
     }
 
     /// <summary>Where an element is: a point, a rectangle's centre, either with a scale and an amount.</summary>
