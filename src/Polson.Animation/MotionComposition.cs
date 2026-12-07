@@ -886,6 +886,9 @@ public sealed class MotionComposition : MotionLayerList
 
     /// <summary>Every text added anywhere in this composition, groups included, in the order added.</summary>
     internal List<IShownText> TextHandles { get; } = [];
+
+    /// <summary>Whether <c>focus</c> has been called here, which it may be once.</summary>
+    internal bool Focused { get; set; }
     #endregion
 
     #region Methods
@@ -1864,6 +1867,11 @@ internal abstract class MotionLayer
     public sealed class SolidColor(MotionOptions o) : MotionLayer(o)
     {
         private readonly MotionNode color = o.Node("color", MotionType.Color, "#000000");
+
+        internal MotionNode Color => color;
+
+        // A fill laid onto what is below changes nothing at amount 0, so a focus's receding fills cost nothing while unlit.
+        internal override bool IsVoid(double time) => Blend.Name == "onto" && AmountAt(time) <= 0;
 
         protected override void Draw(SkiaCanvas surface, double time, double amount)
         {
@@ -2902,6 +2910,9 @@ internal abstract class MotionLayer
         private readonly string who;
 
         internal MotionGroup Children => children;
+
+        /// <summary>Whether it is a switch, showing one of its layers at a time.</summary>
+        internal bool IsSwitch => active is not null;
         private readonly double timeOffset, timeDilation;
 
         public override IEnumerable<MotionNode> Nodes() =>

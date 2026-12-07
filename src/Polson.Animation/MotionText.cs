@@ -46,7 +46,7 @@ public sealed class MotionText : IShownText
 
     #region Fields
     private readonly MotionTextLayer layer;
-    private readonly MotionLayerList stack;
+    private MotionLayerList stack;
     private static readonly Hashtable FrameOn = new() { ["frame"] = true };
     #endregion
 
@@ -56,6 +56,9 @@ public sealed class MotionText : IShownText
 
     /// <summary>The text's <c>desc</c>, as given, or null.</summary>
     internal string? Desc => layer.Desc;
+
+    /// <summary>Its layer, which <c>focus</c> may move into a group of its own.</summary>
+    internal MotionTextLayer Layer => layer;
     #endregion
 
     #region Methods
@@ -138,6 +141,9 @@ public sealed class MotionText : IShownText
     internal bool VisibleOnFrame(double time) => Letters(time, FrameOn, "texts").Count > 0;
 
     /// <summary>The time the layer sees at the film's <paramref name="time"/>, through every group's clock above it.</summary>
+    /// <summary>Follows its layer into the group <c>focus</c> put it in, which changes nothing about where or when it is.</summary>
+    internal void MoveTo(MotionLayerList group) => stack = group;
+
     internal double LayerTime(double time) => stack.TimeFor(layer, stack.SpaceAt(time).Time);
 
     /// <summary>Its letters' capital height on the frame at the film's <paramref name="time"/>, in pixels; null when none shows.</summary>

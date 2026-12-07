@@ -4802,6 +4802,7 @@ comp.render(1);
   - `counter.boundsAt(t, { frame? })` and `counter.settledAt(from?, { frame? })` — as a text's: the ink box of the digits shown, and when it stops counting and moving.
   - `comp.texts()` lists it **by the values it holds**: each value shown for at least half a second is an item of its own, `kind: 'number'`, typically the start and the end. The count between them is not listed, since a figure caught mid-count is not a claim, and `Verify.film` does not call a reading taken mid-count a stray. Hold a value you want read: half a second makes it a claim, two seconds gives the watcher time to read it.
 - `comp.callout({ target, text, family, ... })` → `callout` — a label with a hand-drawn arrow that writes on to what it names, placed clear of the drawing and inside title-safe; `callout.problems` says what it still covers or crosses. See *Callouts* below.
+- `comp.focus(steps, { duration?, recede?, ground? })` → `focus` — lights the parts named and recedes the rest toward the ground, step by step; `focus.problems` says where a step lights nothing or changes nothing. See *Focus* below.
 
 ### Type — `comp.text(options)`
 
@@ -5474,6 +5475,31 @@ for (const c of [both, onlyA])
     if (c.problems.length) console.warn(c.problems.join(' '));
 log(`${both.side} ${onlyA.side}`);
 comp.render(3);
+```
+
+### Focus — `comp.focus(steps, options?)`
+
+**One part lit, the rest receded**: the region of a diagram the narration is on, then the next, then the whole again. **A receded part is mixed toward the ground, not faded**, since a faded part shows what is behind it, and the part named is left exactly as drawn. Each receded part gets a fill in the ground's colour laid `onto` it, keyed from step to step, so it exports to `.sif`; SVG has no `onto`, so a film with a focus is captured as frames. After *Visualize*'s focus steps (Aaryan, 2026, MIT), with its 42%: at half, light parts dissolved into the ground.
+
+- `comp.focus(steps, { duration?, recede?, ground? })` → `focus`
+  - `steps` — `[{ at, on }, ...]`: from `at` seconds, light `on`, a `desc` or an array of them, and recede everything else; `on: null` is the overview, nothing receded. Or `comp.focus(on, { at })` for one step. Before the first step nothing is receded. **Each step takes `duration` (0.4 s) to come to rest**, and the next may not start before then.
+  - **What recedes**: every layer or group not named that holds nothing named. A group holding a part named is opened, and its other parts recede one by one; a switch holding one is lit whole. Grounds (fills, gradients, shapes covering two fifths of the frame) stay, and so do layers that blend other than by compositing. A plain layer that recedes is put in a group of its own where it stood, which changes nothing about where or when it is drawn.
+  - `recede` (0.42) is how far toward the ground a part is mixed; `ground` the colour, by default this stack's (or the composition's) fill. Without either, it is refused.
+  - **Once per composition, and after the scene is drawn**: give it every step in one call. A part added afterwards is not receded, and `problems` says so.
+- `focus.problems` → `string[]` — **measured each time it is read**: a step that **lights nothing**, because nothing it names is on the frame when it comes to rest (a part that fades in mid-step is not lit at rest — start the step later); a step that **changes nothing** from the one before; and a part **left lit** that the step does not name, drawn after the call or blending by a method a fill cannot recede alone. A receded text reads with less contrast, which is the point; do not name a part only to keep its legibility check quiet.
+- `focus.steps` → `[{ at, rest, on }]` — each step's start, the time it comes to rest, and what it lights.
+
+```javascript
+// A Venn diagram whose regions are lit as the narration reaches them, then shown whole.
+const comp = Motion.composition({ width: 1280, height: 720, fps: 24, duration: 6 });
+comp.fill({ color: '#f4efe6' });
+comp.circle({ origin: [540, 380], radius: 170, color: '#e63946', desc: 'set A' });
+comp.circle({ origin: [740, 380], radius: 170, color: '#457b9d', desc: 'set B' });
+comp.text({ text: 'Sets', family: 'Arial', size: 48, origin: [640, 120], orient: [0.5, 0.5], color: '#1b1b1b', desc: 'title' });
+const focus = comp.focus([{ at: 1, on: 'set A' }, { at: 3, on: ['set B', 'title'] }, { at: 5, on: null }]);
+if (focus.problems.length) console.warn(focus.problems.join(' '));
+log(focus.steps.map(s => `${s.at}-${s.rest}`).join(' '));
+comp.render(1.4);
 ```
 
 ### Matched moves — `Motion.match`

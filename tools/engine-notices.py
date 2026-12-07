@@ -40,7 +40,8 @@ PORTED = [
     ("Visualize", "MIT", "Copyright (c) 2026 Aaryan",
      "Polson.Drawing.Skia: `LayoutToolkit.Route`, ported from `routeOrthogonal` in its `src/studio/engine-c.ts`; the "
      "notice travels in the file's own header. Polson.Animation: `MotionMatch`'s `arc` lift, after its "
-     "`computeLiftArcOffset`; `MotionCallout`'s leader-length and leader-crossing checks, after its look checks."),
+     "`computeLiftArcOffset`; `MotionCallout`'s leader-length and leader-crossing checks, after its look checks; "
+     "`MotionFocus`, after its focus steps, with its 42% recede."),
     ("Unicode CLDR", "Unicode-3.0", "Copyright (c) 1991-2025 Unicode, Inc.",
      "Polson.Drawing.Skia: `Data/cldr-numbers.json`, derived from CLDR 48.0 number formats; the notice travels in the "
      "file's own header. https://www.unicode.org/license.txt"),

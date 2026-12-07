@@ -85,6 +85,11 @@ public sealed class MotionNumber : IShownText
     double? IShownText.CapOnFrame(double time) => text.CapOnFrame(time);
     #endregion
 
+    #region Internal properties
+    /// <summary>The text that shows the digits.</summary>
+    internal MotionText Digits => text;
+    #endregion
+
     #region Fields
     private readonly MotionText text;
     private readonly MotionTextLayer layer;

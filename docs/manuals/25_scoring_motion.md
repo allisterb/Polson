@@ -363,6 +363,14 @@ measured look checks: past four fifths of the frame's shorter side it no longer 
 part for a quarter of it, it reads as part of that part. (The order, word before arrow, is this studio's choice; §2.4
 says only that the eye must be sent to one place.)
 
+**Or light the part and recede the rest.** Where a scene holds many parts and the narration takes them one by one, an
+arrow per part soon crowds it; instead the part being spoken of stays as drawn and everything else steps back toward the
+ground, then the next part, then the whole again. `comp.focus` does this. Two rules come with it, both from defects
+*Visualize* (Aaryan, 2026, MIT; `references/craft.md` "Emphasis"; our words) recorded: **recede by mixing toward the
+ground, never by fading**, since a faded part lets what is behind it show through; and **the step must light something
+at rest**, since a part that only arrives during the change leaves the viewer looking at a dimmed scene with nothing lit.
+`focus.problems` reports the second, and any part left lit that the step does not name.
+
 ### 5g. Follow-through, overlap, and the order of keying
 
 **Overlap, do not queue.** Beats that abut exactly read as a list of events. Start the next one slightly before the
