@@ -30,11 +30,27 @@ public abstract partial class MotionLayerList
     public Dictionary<string, object?>? BoundsAt(double time, object? options = null)
     {
         var o = new MotionOptions(options, "boundsAt", "desc", "frame");
+        // lessonfocus1 passed an equation's desc that was never set: read as no desc, it measured the whole frame, the same
+        // box for every equation at every time.
+        if (o.Given("desc") && !o.Has("desc"))
+            throw new ArgumentException("boundsAt's desc is undefined, which would measure everything in the stack: the layer "
+                + "you mean was given no desc. Give it one when you add it, or leave desc out to measure everything on purpose. "
+                + "A text, number or equation answers for itself: text.boundsAt(t), equation.boundsAt(t).");
         var desc = o.Has("desc") ? o.Raw("desc")?.ToString() : null;
         SKMatrix outer;
         if (o.Bool("frame", false)) outer = Root?.ViewMatrix() ?? SKMatrix.Identity;
         else if (!SpaceAt(time).Space.Plane.TryInvert(out outer)) return null;
+        return BoundsAt(time, outer, desc);
+    }
+    #endregion
 
+    #region Internal methods
+    /// <summary>
+    /// The ink box at the film's <paramref name="time"/> of what this stack draws, or of what carries <paramref name="desc"/>,
+    /// mapped from the root's units by <paramref name="outer"/>.
+    /// </summary>
+    internal Dictionary<string, object?>? BoundsAt(double time, SKMatrix outer, string? desc)
+    {
         var leaves = Leaves(this, desc is null).ToList();
         if (desc is not null && !leaves.Any(l => l.Named))
             throw new ArgumentException($"boundsAt: no layer or group here has desc '{desc}'. Name the layer with desc when you add it.");

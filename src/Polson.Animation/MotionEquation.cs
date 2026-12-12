@@ -2,6 +2,7 @@ namespace Polson.Animation;
 
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Linq;
 
 using Polson.Drawing.Skia;
@@ -80,6 +81,20 @@ public sealed class MotionEquation : IShownText
     #endregion
 
     #region Methods
+    /// <summary>
+    /// As <c>text.boundsAt</c>: the ink box of the equation's glyphs at the film's <paramref name="time"/> seconds, as
+    /// <c>{ x, y, width, height }</c>, in the units of the stack it was added to; null when it does not show. <c>options</c>:
+    /// <c>{ frame? }</c>, true for the rendered frame's pixels.
+    /// </summary>
+    /// <remarks>lessonfocus1 had no way to ask an equation where it was, and measured the whole frame instead.</remarks>
+    public Dictionary<string, object?>? BoundsAt(double time, object? options = null)
+    {
+        SKMatrix outer;
+        if (new MotionOptions(options, "equation.boundsAt", "frame").Bool("frame", false)) outer = group.Root?.ViewMatrix() ?? SKMatrix.Identity;
+        else if (!(group.Parent?.SpaceAt(time).Space.Plane ?? SKMatrix.Identity).TryInvert(out outer)) return null;
+        return group.BoundsAt(time, outer, null);
+    }
+
     bool IShownText.VisibleOnFrame(double time) => group.SpaceAt(time).Visible && group.AmountAbove(time) > 0;
 
     /// <summary>Latin Modern Math's capital height at its em, carried through the group to the frame.</summary>

@@ -766,6 +766,28 @@ public abstract partial class MotionLayerList
         })];
     }
 
+    /// <summary>
+    /// The box of what this stack draws at its <paramref name="time"/>, in its own units, when every layer that draws is a
+    /// shape with an outline of its own (or <paramref name="only"/>, as a switch shows it); null when one is not — a fill,
+    /// a filter, a text, a group — so whatever bounds by it takes the whole frame instead.
+    /// </summary>
+    internal SKRect? ShapeBounds(double time, MotionLayer? only = null)
+    {
+        var at = Times(time);
+        SKRect? box = null;
+        foreach (var layer in only is null ? layers : [only])
+        {
+            var t = at(layer);
+            if (layer.IsVoid(t)) continue;
+            if (layer is MotionLayer.GroupLayer or MotionTextLayer) return null;
+            using var ink = layer.Ink(t);
+            if (ink is null) return null;
+            if (ink.IsEmpty) continue;
+            box = box is { } b ? SKRect.Union(b, ink.Bounds) : ink.Bounds;
+        }
+        return box ?? SKRect.Empty;
+    }
+
     /// <summary>Whether a layer here blends other than by compositing, so the stack must be drawn on its own.</summary>
     internal bool HasBlendedLayers => layers.Any(l => !l.Blend.IsComposite);
 
@@ -1780,8 +1802,12 @@ internal abstract class MotionLayer
         var canvas = surface.SkCanvas;
         if (Blend.Native is { } mode)
         {
+            // A native blend leaves the backdrop as it is wherever the layer is transparent, so its layer need only cover
+            // the ink: frame-sized, every hole in every glyph of an equation cost lessonfocus1 a frame's pixels.
             using var native = new SKPaint { BlendMode = mode, ColorF = new SKColorF(1, 1, 1, (float)amount) };
-            canvas.SaveLayer(native);
+            using (var ink = this is MotionTextLayer ? null : Ink(time))
+                if (Grown(ink?.Bounds, canvas.TotalMatrix) is { } bounds) canvas.SaveLayer(bounds, native);
+                else canvas.SaveLayer(native);
             Draw(surface, time, 1);
             canvas.Restore();
             return;
@@ -1799,6 +1825,28 @@ internal abstract class MotionLayer
     /// group for it. An iris at completion 0 still cost trailer3 25 ms a frame before this.
     /// </summary>
     internal virtual bool IsVoid(double time) => false;
+
+    /// <summary>
+    /// A box in the canvas's units grown by 16 device pixels, to bound a layer of its own; null for no box or a canvas in
+    /// perspective, which then takes the whole frame.
+    /// </summary>
+    /// <remarks>
+    /// Not bit-exact with a frame-sized layer: Skia antialiases a little differently in a small one. Measured on holed
+    /// glyphs, rings and a turned equation (2026-12-07): at most 7 levels on some 23 edge pixels of a 1920 × 1080 frame. Two
+    /// pixels of margin put a path near enough the layer's edge to change by 25; 16 and 64 measured the same.
+    /// </remarks>
+    internal static SKRect? Grown(SKRect? box, SKMatrix m)
+    {
+        if (box is not { } r || m.Persp0 != 0 || m.Persp1 != 0) return null;
+        // The smallest stretch the matrix gives any direction, at least |det| / its Frobenius norm, so the margin is that
+        // many device pixels however the units are turned or skewed.
+        var det = Math.Abs(m.ScaleX * m.ScaleY - m.SkewX * m.SkewY);
+        var norm = Math.Sqrt(m.ScaleX * m.ScaleX + m.ScaleY * m.ScaleY + m.SkewX * m.SkewX + m.SkewY * m.SkewY);
+        if (!(det > 1e-9)) return null;
+        var d = (float)(16 * norm / det);
+        r.Inflate(d, d);
+        return r;
+    }
 
     /// <summary>
     /// The ink the layer lays down at its <paramref name="time"/>, as a path in its stack's units, for <c>boundsAt</c>; null for
@@ -2962,7 +3010,9 @@ internal abstract class MotionLayer
             if (isolate)
             {
                 using var fade = new SKPaint { Color = new SKColor(255, 255, 255, (byte)Math.Round(amount * 255)) };
-                canvas.SaveLayer(fade);
+                // Bounded by the children's ink when every one of them has an outline: a glyph's contours, a hole erasing.
+                if (Grown(children.ShapeBounds(childTime, only), canvas.TotalMatrix) is { } bounds) canvas.SaveLayer(bounds, fade);
+                else canvas.SaveLayer(fade);
             }
 
             root?.PushSpace(inner);
@@ -3525,6 +3575,9 @@ internal sealed class MotionOptions
     }
 
     public bool Has(string key) => values.Contains(key) && values[key] is not null;
+
+    /// <summary>Whether the key was written at all, set or not: <c>{ desc: undefined }</c> is given and has nothing.</summary>
+    public bool Given(string key) => values.Contains(key);
 
     public object? Raw(string key) => values[key];
 

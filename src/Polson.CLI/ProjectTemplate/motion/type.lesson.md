@@ -415,8 +415,11 @@ E. Mayer's (*Multimedia Learning*); the book is not in `reference/`, so they are
   screen's, not a classroom's: give it the back-row size below. **Once the scene is drawn, put
   each callout's `problems` to `Stage.check`**; an empty list is the pass. A label at the classroom floor that cannot
   find room says so there, and the remedy is a smaller drawing or fewer labels at once, never smaller type.
-- **Point at what the voice names**: as the voice reaches a part, that part lights (the accent, or a glow) and the rest
-  dims; one cue at a time.
+- **Point at what the voice names**: as the voice reaches a part, that part stays lit and the rest recedes; one cue at a
+  time. Once the scene is drawn, give every step in one call, `comp.focus([{ at, on: 'a desc' }, …, { at, on: null }])`,
+  `null` being the overview: the rest is mixed toward the ground rather than faded, so nothing behind shows through.
+  **Put `focus.problems` to `Stage.check`** as you do a callout's. A focused composition is captured as frames or video,
+  never `toSvg`.
 - **Build, never dump**: a diagram arrives part by part with the explanation; the whole is shown together only once
   every part has been named.
 - **A picture that regroups moves its own parts**: a word's parts in a row becoming its tree, a list sorting into

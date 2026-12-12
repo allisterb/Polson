@@ -5,13 +5,15 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
+
 using CommandLine;
+using Spectre.Console;
+
 using Polson.Animation;
 using Polson.Drawing.Mesh;
 using Polson.Drawing.Skia;
 using Polson.Drawing.Svg;
 using Polson.MCPServer;
-using Spectre.Console;
 
 /// <summary>The commands the studio's CLI shares with <c>Polson.Engine.CLI</c>: <c>eval</c>, and the local tools a server finds at startup.</summary>
 /// <remarks>

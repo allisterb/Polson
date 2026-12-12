@@ -284,6 +284,49 @@ public class MotionBlendTests(ITestOutputHelper output) : TestsRuntime
         Assert.Contains("'glow'", e.Message);
         Assert.Contains("'add'", e.Message);
     }
+
+    /// <summary>
+    /// A hole's layer and its group's are bounded to their ink (an equation's glyphs cost 267 ms a frame on frame-sized ones,
+    /// lessonfocus1); a zero-amount fill, which has no outline, keeps the frame-sized layer, so the two are drawn side by
+    /// side: turned, faded, keyed, and run off the frame's edge. They agree to Skia's antialiasing in a smaller layer.
+    /// </summary>
+    [Theory]
+    [InlineData(0d)]
+    [InlineData(1.5d)]
+    public void TestALayerBoundedToItsInkDrawsWhatAFrameSizedOneDoes(double time)
+    {
+        MotionComposition Scene(bool frameSized)
+        {
+            var motion = new MotionToolkit();
+            var comp = motion.Composition(Opts(("width", 640d), ("height", 360d), ("fps", 12d), ("duration", 2d)));
+            comp.Fill(Opts(("color", "#f4f1ea")));
+            comp.Rectangle(Opts(("point1", new[] { 0d, 150d }), ("point2", new[] { 640d, 210d }), ("color", "#d03030")));
+            MotionGroup Group(object? options)
+            {
+                var g = comp.Group(options);
+                if (frameSized) g.Fill(Opts(("color", "#000000"), ("amount", 0d)));
+                return g;
+            }
+            // Each hole as region({ path }) draws it: the outer contour, then the hole erasing by alpha over, in a group.
+            var turned = Group(Opts(("origin", new[] { 600d, 60d }), ("offset", new[] { 600d, 60d }), ("angle", 31d), ("scale", new[] { 1.6, 0.9 }),
+                ("amount", motion.Nodes.Animated("real", new object[] { Opts(("time", 0d), ("value", 1d)), Opts(("time", 2d), ("value", 0.4d)) }))));
+            turned.Region(Opts(("path", "M 540 10 h 140 v 120 h -140 Z"), ("color", "#2040c0")));
+            turned.Region(Opts(("path", "M 570 40 h 80 v 60 h -80 Z"), ("color", "#000000"), ("blend", "alphaOver")));
+            var edge = Group(Opts(("amount", 0.7)));
+            edge.Circle(Opts(("origin", new[] { 40d, 250d }), ("radius", 70d), ("color", "#108040")));
+            edge.Circle(Opts(("origin", new[] { 40d, 250d }), ("radius", 30d), ("color", "#000000"), ("blend", "alphaOver")));
+            edge.Region(Opts(("path", "M 200 120 h 200 v 120 h -200 Z"), ("color", "#202020"), ("blend", "onto")));
+            comp.Equation(Opts(("latex", @"(A \cup B) \cap C' = \{4, 6, 8\}"), ("size", 40d), ("origin", new[] { 320d, 320d })));
+            return comp;
+        }
+
+        using var bounded = Scene(false).Render(time).SkBitmap.Copy();
+        using var frameSized = Scene(true).Render(time).SkBitmap.Copy();
+        Assert.True(MotionCompositionTests.Differing(bounded, frameSized, 8) == 0, "a bounded layer drew more than 8 levels from a frame-sized one");
+        Assert.True(MotionCompositionTests.Differing(bounded, frameSized, 0) < 0.001, "a bounded layer differed on more than antialiased edges");
+        var hole = bounded.GetPixel(67, 250);                                              // just inside the hole's edge: the ground
+        Assert.True(Math.Abs(hole.Red - 0xf4) <= 2 && Math.Abs(hole.Green - 0xf1) <= 2, $"the hole's edge was not erased: {hole}");
+    }
     #endregion
 
     #region Private

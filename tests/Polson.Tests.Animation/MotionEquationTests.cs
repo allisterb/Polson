@@ -78,6 +78,41 @@ public class MotionEquationTests : TestsRuntime
         Assert.Equal("text", texts.Single(t => (string)t["text"]! == "TITLE")["kind"]);
     }
 
+    /// <summary>
+    /// <c>equation.boundsAt</c> answers for its own glyphs: in its stack's units, or the frame's pixels where the ink is
+    /// drawn, each equation its own box, and null once a group above has faded it. <c>comp.boundsAt</c> given a desc that
+    /// was never set refuses, where it measured the whole frame (lessonfocus1).
+    /// </summary>
+    [Fact]
+    public void TestAnEquationAnswersForItsOwnBounds()
+    {
+        var motion = new MotionToolkit();
+        var comp = motion.Composition(Opts(("width", 320d), ("height", 180d), ("fps", 12d), ("duration", 2d)));
+        comp.Fill(Opts(("color", "#ffffff")));
+        var scene = comp.Group(Opts(("offset", new[] { 100d, 20d }), ("amount", motion.Nodes.Animated("real", new object[]
+            { Opts(("time", 0.95d), ("value", 1d)), Opts(("time", 1d), ("value", 0d)) }))));
+        var eq = scene.Equation(Opts(("latex", "x^2"), ("size", 60d), ("origin", new[] { 60d, 70d })));
+        var other = comp.Equation(Opts(("latex", "y"), ("size", 40d), ("origin", new[] { 40d, 150d })));
+
+        var local = eq.BoundsAt(0)!;
+        var framed = eq.BoundsAt(0, Opts(("frame", true)))!;
+        Assert.Equal((double)local["x"]! + 100, (double)framed["x"]!, 3);                 // the group's offset, carried to the frame
+        Assert.InRange((double)local["x"]!, 20, 60);                                        // its own stack's units, round its origin
+        var (ink, _) = Ink(comp.Render(0));
+        var otherBox = other.BoundsAt(0, Opts(("frame", true)))!;
+        Assert.InRange((double)otherBox["x"]! - ink.Left, -2, 2);                          // 'y' is the leftmost ink, 'x²' the top and right
+        Assert.InRange((double)otherBox["y"]! + (double)otherBox["height"]! - ink.Bottom, -2, 2);
+        Assert.InRange((double)framed["y"]! - ink.Top, -2, 2);
+        Assert.InRange((double)framed["x"]! + (double)framed["width"]! - ink.Right, -2, 2);
+        Assert.NotEqual((double)framed["y"]!, (double)otherBox["y"]!);
+        Assert.Null(eq.BoundsAt(1.5, Opts(("frame", true))));                               // its group faded it
+        Assert.NotNull(other.BoundsAt(1.5, Opts(("frame", true))));
+
+        var e = Assert.Throws<ArgumentException>(() => comp.BoundsAt(0, Opts(("desc", null), ("frame", true))));
+        Assert.Contains("desc is undefined", e.Message);
+        Assert.Contains("equation.boundsAt(t)", e.Message);
+    }
+
     [Fact]
     public void TestAnEquationExportsToSynfigAndRefusesWhatCannotBeTypeset()
     {
